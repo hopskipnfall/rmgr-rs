@@ -13,9 +13,7 @@ pub enum ReplayError {
     BadMagic([u8; 4]),
 
     /// The container format version byte is outside the supported range (`5..=7`).
-    #[error(
-        "unsupported format version {0}: this crate supports versions 5-7"
-    )]
+    #[error("unsupported format version {0}: this crate supports versions 5-7")]
     UnsupportedVersion(u8),
 
     /// Zlib decompression of the event stream failed.

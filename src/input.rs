@@ -1,6 +1,6 @@
 //! Controller input representation and raw-to-processed derivation.
 
-use crate::constants::{BACKUP_ERROR_HALF_STICK_RANGE, ButtonBit, SMASH_64_FAMILY};
+use crate::constants::{ButtonBit, BACKUP_ERROR_HALF_STICK_RANGE, SMASH_64_FAMILY};
 use crate::types::{InputFrame, Replay};
 
 /// Which representation an `InputFrame` holds (`docs/RMGR_SPEC.md` §4.2).

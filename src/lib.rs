@@ -57,20 +57,18 @@ pub mod types;
 pub use crate::compression::{deflate, inflate};
 pub use crate::constants::*;
 pub use crate::error::ReplayError;
-pub use crate::file_id::{
-    FILE_ID_WIDTH, FileId, format_file_id, generate_file_id, parse_file_id,
-};
-pub use crate::input::{ControllerInput, InputKind, derive_processed_input, input_kind};
+pub use crate::file_id::{format_file_id, generate_file_id, parse_file_id, FileId, FILE_ID_WIDTH};
+pub use crate::input::{derive_processed_input, input_kind, ControllerInput, InputKind};
 pub use crate::lookups::*;
 pub use crate::parse::{parse_header, parse_replay};
 pub use crate::query::{
-    PortFrame, get_all_frames, get_frame, get_pause_after_frame, get_pause_frames,
-    get_port_color, get_port_timeline, get_save_data, get_seated_ports, is_item_held,
+    get_all_frames, get_frame, get_pause_after_frame, get_pause_frames, get_port_color,
+    get_port_timeline, get_save_data, get_seated_ports, is_item_held, PortFrame,
 };
 pub use crate::remix_settings::{
+    get_remix_201_toggle, get_remix_css_debug_menu, get_remix_css_debug_menu_value,
+    get_remix_mode_globals, Remix201ToggleIndex, Remix201ToggleKey, RemixToggleSource,
     REMIX_2_0_1_SRAM_REVISION, REMIX_2_0_1_TOGGLE_COUNT, REMIX_2_0_1_TOGGLE_INDEX,
-    Remix201ToggleIndex, Remix201ToggleKey, RemixToggleSource, get_remix_201_toggle,
-    get_remix_css_debug_menu, get_remix_css_debug_menu_value, get_remix_mode_globals,
 };
 pub use crate::serialize::serialize_replay;
 pub use crate::types::*;

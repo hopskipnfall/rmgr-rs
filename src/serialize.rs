@@ -6,22 +6,23 @@ use std::collections::BTreeSet;
 use crate::binary::BinaryWriter;
 use crate::compression::deflate;
 use crate::constants::{
-    CHEAT_CODE_SIZE, CLIENT_NAME_WIDTH, EventCode, FORMAT_VERSION, FRAME_BUFFER_EMULATION_UNKNOWN,
-    GAME_FAMILY_WIDTH, GOOD_NAME_WIDTH, HEADER_SIZE, INPUT_FRAME_SIZE, ITEM_NOT_HELD,
-    ITEM_UPDATE_SIZE, ITEM_UPDATE_SIZE_FAMILY_V7, MAGIC, MATCH_END_SIZE, MATCH_RESULT_SIZE,
-    MATCH_SETTINGS_SIZE_FAMILY_V4, MATCH_SETTINGS_SIZE_FAMILY_V5, MATCH_SETTINGS_SIZE_FAMILY_V6,
-    MATCH_START_SIZE, PAUSE_FRAME_SIZE, PLAYER_NAME_WIDTH, PLUGIN_ID_WIDTH,
-    REMIX_SETTINGS_CHUNK_ELEMENTS, REMIX_SETTINGS_SIZE, RNG_SEED_SIZE, RemixSettingsKind,
-    SAVE_DATA_CHUNK_BYTES, SAVE_DATA_SIZE, SESSION_SETTINGS_SIZE, SESSION_SETTINGS_SIZE_FAMILY_V7,
-    SMASH_64_FAMILY, SMASH_64_FAMILY_VERSION, STAGE_HAZARD_UPDATE_SIZE, STATE_FRAME_SIZE,
-    SaveDataKind, SaveSource, V6_FORMAT_VERSION, V7_HEADER_SIZE,
+    EventCode, RemixSettingsKind, SaveDataKind, SaveSource, CHEAT_CODE_SIZE, CLIENT_NAME_WIDTH,
+    FORMAT_VERSION, FRAME_BUFFER_EMULATION_UNKNOWN, GAME_FAMILY_WIDTH, GOOD_NAME_WIDTH,
+    HEADER_SIZE, INPUT_FRAME_SIZE, ITEM_NOT_HELD, ITEM_UPDATE_SIZE, ITEM_UPDATE_SIZE_FAMILY_V7,
+    MAGIC, MATCH_END_SIZE, MATCH_RESULT_SIZE, MATCH_SETTINGS_SIZE_FAMILY_V4,
+    MATCH_SETTINGS_SIZE_FAMILY_V5, MATCH_SETTINGS_SIZE_FAMILY_V6, MATCH_START_SIZE,
+    PAUSE_FRAME_SIZE, PLAYER_NAME_WIDTH, PLUGIN_ID_WIDTH, REMIX_SETTINGS_CHUNK_ELEMENTS,
+    REMIX_SETTINGS_SIZE, RNG_SEED_SIZE, SAVE_DATA_CHUNK_BYTES, SAVE_DATA_SIZE,
+    SESSION_SETTINGS_SIZE, SESSION_SETTINGS_SIZE_FAMILY_V7, SMASH_64_FAMILY,
+    SMASH_64_FAMILY_VERSION, STAGE_HAZARD_UPDATE_SIZE, STATE_FRAME_SIZE, V6_FORMAT_VERSION,
+    V7_HEADER_SIZE,
 };
 use crate::error::ReplayError;
 use crate::input::{ControllerInput, InputKind};
 use crate::types::{
-    CheatCode, Frame, ItemUpdate, MatchEnd, MatchResult, MatchSettings, MatchStart,
-    PauseFrame, PauseSpan, PortIndex, RemixSettingsData, SaveDataGroup, SerializableReplay,
-    SessionSettings, StateFrame,
+    CheatCode, Frame, ItemUpdate, MatchEnd, MatchResult, MatchSettings, MatchStart, PauseFrame,
+    PauseSpan, PortIndex, RemixSettingsData, SaveDataGroup, SerializableReplay, SessionSettings,
+    StateFrame,
 };
 
 /// Serializes a [`SerializableReplay`] into a complete `.rmgr` binary buffer.
@@ -188,11 +189,16 @@ pub fn serialize_replay(replay: &SerializableReplay) -> Result<Vec<u8>, ReplayEr
                 .as_ref()
                 .is_some_and(|ms| ms.backup_error_flags.is_some()));
 
-    let has_v5_match_settings = replay.match_settings.as_ref().is_some_and(|ms| {
-        ms.scene_frame_counter.is_some() || ms.item_toggles.is_some()
-    }) || has_v6_data;
+    let has_v5_match_settings = replay
+        .match_settings
+        .as_ref()
+        .is_some_and(|ms| ms.scene_frame_counter.is_some() || ms.item_toggles.is_some())
+        || has_v6_data;
 
-    if is_smash64 && replay.has_remix_settings == Some(false) && (has_remix_settings_obj || has_v5_match_settings) {
+    if is_smash64
+        && replay.has_remix_settings == Some(false)
+        && (has_remix_settings_obj || has_v5_match_settings)
+    {
         return Err(ReplayError::Serialization(
             "cannot set has_remix_settings to false when v5+ data (remix_settings, scene_frame_counter, item_toggles, backup_error_flags, holder_port, plugin fields, or input_kind Raw) is present".to_string(),
         ));
@@ -606,9 +612,7 @@ fn write_remix_settings_kind(
 
     for (chunk_idx, slice) in values.chunks(REMIX_SETTINGS_CHUNK_ELEMENTS).enumerate() {
         let offset = u32::try_from(chunk_idx * REMIX_SETTINGS_CHUNK_ELEMENTS).map_err(|_| {
-            ReplayError::Serialization(format!(
-                "RemixSettings kind {kind} offset exceeds u32::MAX"
-            ))
+            ReplayError::Serialization(format!("RemixSettings kind {kind} offset exceeds u32::MAX"))
         })?;
         w.write_u8(EventCode::RemixSettings.as_u8());
         w.write_u8(kind);

@@ -1,16 +1,14 @@
 mod common;
 
-use rmgr::constants::{
-    ITEM_NOT_HELD, RemixCssDebugMenuItem, RemixModeGlobalIndex, SaveDataKind,
-};
+use rmgr::constants::{RemixCssDebugMenuItem, RemixModeGlobalIndex, SaveDataKind, ITEM_NOT_HELD};
 use rmgr::query::{
     get_all_frames, get_frame, get_pause_after_frame, get_pause_frames, get_port_color,
     get_port_timeline, get_save_data, get_seated_ports, is_item_held,
 };
 use rmgr::remix_settings::{
-    REMIX_2_0_1_SRAM_REVISION, REMIX_2_0_1_TOGGLE_COUNT, REMIX_2_0_1_TOGGLE_INDEX,
-    Remix201ToggleKey, get_remix_201_toggle, get_remix_css_debug_menu,
-    get_remix_css_debug_menu_value, get_remix_mode_globals,
+    get_remix_201_toggle, get_remix_css_debug_menu, get_remix_css_debug_menu_value,
+    get_remix_mode_globals, Remix201ToggleKey, REMIX_2_0_1_SRAM_REVISION, REMIX_2_0_1_TOGGLE_COUNT,
+    REMIX_2_0_1_TOGGLE_INDEX,
 };
 use rmgr::types::{MatchEnd, RemixSettingsData, SaveDataGroup, SlotType};
 use rmgr::{parse_replay, serialize_replay};
@@ -41,7 +39,10 @@ fn frame_and_pause_queries_work_with_countdown_and_pauses() {
     assert_eq!(all_frames, [-2, -1, 0, 1]);
 
     // get_port_timeline excludes countdown frames
-    let p0_frames: Vec<i32> = get_port_timeline(&parsed, 0).iter().map(|p| p.frame).collect();
+    let p0_frames: Vec<i32> = get_port_timeline(&parsed, 0)
+        .iter()
+        .map(|p| p.frame)
+        .collect();
     assert_eq!(p0_frames, [0, 1]);
     assert!(get_port_timeline(&parsed, 4).is_empty());
 
@@ -186,7 +187,10 @@ fn get_save_data_selects_expected_group_for_target_frame() {
         get_save_data(&parsed, SaveDataKind::FLASH_RAM, 0),
         Some([].as_slice())
     );
-    assert_eq!(get_save_data(&parsed, SaveDataKind::CONTROLLER_PAK_1, 0), None);
+    assert_eq!(
+        get_save_data(&parsed, SaveDataKind::CONTROLLER_PAK_1, 0),
+        None
+    );
 }
 
 #[test]
@@ -289,18 +293,30 @@ fn remix_settings_typed_accessors_work_and_validate() {
     };
     assert!(get_remix_mode_globals(&short_globals).is_none());
 
-    assert_eq!(get_remix_201_toggle(&rs, Remix201ToggleKey::HoldToPause), Some(1));
-    assert_eq!(get_remix_201_toggle(&rs, Remix201ToggleKey::StopwatchItem), Some(4));
+    assert_eq!(
+        get_remix_201_toggle(&rs, Remix201ToggleKey::HoldToPause),
+        Some(1)
+    );
+    assert_eq!(
+        get_remix_201_toggle(&rs, Remix201ToggleKey::StopwatchItem),
+        Some(4)
+    );
     assert_eq!(get_remix_201_toggle(&rs, Remix201ToggleKey::Mew), Some(1));
 
     // Wrong length or wrong sram_revision returns None
     let mut wrong_len = rs.clone();
     wrong_len.toggles.as_mut().unwrap().pop();
-    assert_eq!(get_remix_201_toggle(&wrong_len, Remix201ToggleKey::HoldToPause), None);
+    assert_eq!(
+        get_remix_201_toggle(&wrong_len, Remix201ToggleKey::HoldToPause),
+        None
+    );
 
     let mut bad_rev = rs.clone();
     bad_rev.mode_globals.as_mut().unwrap()[0] = 0x00f8;
-    assert_eq!(get_remix_201_toggle(&bad_rev, Remix201ToggleKey::HoldToPause), None);
+    assert_eq!(
+        get_remix_201_toggle(&bad_rev, Remix201ToggleKey::HoldToPause),
+        None
+    );
 
     // Via Replay: checks good_name == "SmashRemix2.0.1"
     let mut r = make_replay();

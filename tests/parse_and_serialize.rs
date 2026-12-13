@@ -7,19 +7,18 @@ use common::{
 };
 use rmgr::compression::{deflate, inflate};
 use rmgr::constants::{
+    RemixSettingsCaptureSource, RemixSettingsKind, SaveDataKind, SaveSource,
     BACKUP_ERROR_HALF_STICK_RANGE, CHEAT_INDEX_NONE, FORMAT_VERSION,
-    FRAME_BUFFER_EMULATION_UNKNOWN, HEADER_SIZE, ITEM_NOT_HELD, MAGIC, RemixSettingsCaptureSource,
-    RemixSettingsKind, SMASH_64_FAMILY, SMASH_64_FAMILY_VERSION, SaveDataKind, SaveSource,
-    V5_HEADER_SIZE, V6_FORMAT_VERSION, V7_HEADER_SIZE,
+    FRAME_BUFFER_EMULATION_UNKNOWN, HEADER_SIZE, ITEM_NOT_HELD, MAGIC, SMASH_64_FAMILY,
+    SMASH_64_FAMILY_VERSION, V5_HEADER_SIZE, V6_FORMAT_VERSION, V7_HEADER_SIZE,
 };
 use rmgr::error::ReplayError;
 use rmgr::input::InputKind;
 use rmgr::parse::{parse_header, parse_replay};
 use rmgr::query::{get_pause_after_frame, get_pause_frames, get_save_data};
 use rmgr::remix_settings::{
-    REMIX_2_0_1_SRAM_REVISION, REMIX_2_0_1_TOGGLE_COUNT, Remix201ToggleKey,
     get_remix_201_toggle, get_remix_css_debug_menu, get_remix_css_debug_menu_value,
-    get_remix_mode_globals,
+    get_remix_mode_globals, Remix201ToggleKey, REMIX_2_0_1_SRAM_REVISION, REMIX_2_0_1_TOGGLE_COUNT,
 };
 use rmgr::serialize::serialize_replay;
 use rmgr::types::{
@@ -102,7 +101,8 @@ fn extract_decompressed_stream(file: &[u8]) -> Vec<u8> {
         7 => V7_HEADER_SIZE,
         _ => unreachable!(),
     };
-    let compressed = &file[header_size..header_size + usize::try_from(header.compressed_length).unwrap()];
+    let compressed =
+        &file[header_size..header_size + usize::try_from(header.compressed_length).unwrap()];
     inflate(compressed).unwrap()
 }
 
@@ -275,13 +275,13 @@ fn byte_for_byte_spec_cross_check_fv4_with_countdown_and_pauses() {
     w.u8(3); // z_cancel
     w.zeros(22);
     w.u8(4); // stopwatch_item
-    // 8 stage settings
+             // 8 stage settings
     w.u8(1); // stage_select_layout
     w.zeros(6);
     w.u8(1); // yoshi_island_cloud_anims
-    // v2+
+             // v2+
     w.u8(1); // team_attack
-    // v3+
+             // v3+
     w.i32(0x1122_3344);
     w.u8(1);
     w.u16(12);
@@ -585,10 +585,7 @@ fn byte_for_byte_spec_cross_check_fv7_with_session_plugins_and_held_items() {
     assert!(parsed.has_pause_data);
     assert!(parsed.has_remix_settings);
     let ss = parsed.session_settings.as_ref().unwrap();
-    assert_eq!(
-        ss.gfx_plugin.as_deref(),
-        Some("mupen64plus-video-GLideN64")
-    );
+    assert_eq!(ss.gfx_plugin.as_deref(), Some("mupen64plus-video-GLideN64"));
     assert_eq!(ss.rsp_plugin.as_deref(), Some("mupen64plus-rsp-hle"));
     assert_eq!(ss.frame_buffer_emulation, Some(1));
     assert_eq!(
@@ -681,7 +678,10 @@ fn round_trips_fv3_fv4_fv5_fv6_fv7_and_core_only() {
     assert!(vanilla_parsed.remix_settings.is_none());
     assert_eq!(get_pause_frames(&vanilla_parsed).len(), 8);
     assert_eq!(
-        get_pause_after_frame(&vanilla_parsed, 1).unwrap().frames.len(),
+        get_pause_after_frame(&vanilla_parsed, 1)
+            .unwrap()
+            .frames
+            .len(),
         2
     );
 
@@ -705,8 +705,7 @@ fn round_trips_fv3_fv4_fv5_fv6_fv7_and_core_only() {
     let mut fv7_empty_items = make_replay();
     fv7_empty_items.input_kind = Some(InputKind::Raw);
     fv7_empty_items.has_item_holder_data = Some(true);
-    let fv7_empty_parsed =
-        parse_replay(&serialize_replay(&fv7_empty_items).unwrap()).unwrap();
+    let fv7_empty_parsed = parse_replay(&serialize_replay(&fv7_empty_items).unwrap()).unwrap();
     assert_eq!(fv7_empty_parsed.header.family_version, 7);
     assert!(fv7_empty_parsed.has_item_holder_data);
     let fv7_re =
@@ -997,7 +996,10 @@ fn rejects_malformed_headers_and_streams_without_panicking_or_oom() {
     // Wrong magic
     let mut bad_magic = valid.clone();
     bad_magic[0..4].copy_from_slice(b"NOPE");
-    assert!(matches!(parse_replay(&bad_magic), Err(ReplayError::BadMagic(_))));
+    assert!(matches!(
+        parse_replay(&bad_magic),
+        Err(ReplayError::BadMagic(_))
+    ));
 
     // Unsupported versions
     let mut too_old = valid.clone();
@@ -1014,7 +1016,10 @@ fn rejects_malformed_headers_and_streams_without_panicking_or_oom() {
     ));
 
     // Truncated headers
-    assert!(matches!(parse_replay(&[b'R', b'M']), Err(ReplayError::Truncated(_))));
+    assert!(matches!(
+        parse_replay(b"RM"),
+        Err(ReplayError::Truncated(_))
+    ));
     assert!(matches!(
         parse_replay(&valid[..V7_HEADER_SIZE - 1]),
         Err(ReplayError::Truncated(_))
@@ -1104,7 +1109,13 @@ fn rejects_malformed_events_and_chunk_tampering_safely() {
     w.u8(0x09);
     w.zeros(4);
     assert!(matches!(
-        parse_replay(&build_raw_v6_file(&w.buf, SMASH_64_FAMILY, Some(1), None, None)),
+        parse_replay(&build_raw_v6_file(
+            &w.buf,
+            SMASH_64_FAMILY,
+            Some(1),
+            None,
+            None
+        )),
         Err(ReplayError::MalformedStream(_))
     ));
 
@@ -1135,7 +1146,10 @@ fn rejects_malformed_events_and_chunk_tampering_safely() {
     sd.u8(1);
     let sd_parsed = parse_replay(&build_raw_v6_file(&sd.buf, "", Some(0), None, None)).unwrap();
     assert!(sd_parsed.save_data.is_empty());
-    assert_eq!(sd_parsed.malformed_save_data_kinds, vec![SaveDataKind::SRAM]);
+    assert_eq!(
+        sd_parsed.malformed_save_data_kinds,
+        vec![SaveDataKind::SRAM]
+    );
 
     // 3. PauseFrame invalid pausing_port > 3
     let mut pf = RawSpecWriter::new();
@@ -1170,7 +1184,13 @@ fn rejects_malformed_events_and_chunk_tampering_safely() {
     pf.u8(0x09);
     pf.zeros(4);
     assert!(matches!(
-        parse_replay(&build_raw_v6_file(&pf.buf, SMASH_64_FAMILY, Some(4), None, None)),
+        parse_replay(&build_raw_v6_file(
+            &pf.buf,
+            SMASH_64_FAMILY,
+            Some(4),
+            None,
+            None
+        )),
         Err(ReplayError::MalformedStream(_))
     ));
 }
@@ -1180,33 +1200,51 @@ fn serializer_validation_rejects_conflicting_inputs() {
     // Unknown game_family
     let mut r = make_replay();
     r.game_family = "fzero_x".to_string();
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // Missing match_settings for smash64
     let mut r = make_replay();
     r.match_settings = None;
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // MatchSettings provided for core-only
     let mut c = make_core_only_replay();
     c.match_settings = Some(make_match_settings());
-    assert!(matches!(serialize_replay(&c), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&c),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // Negative frame in frames
     let mut r = make_replay();
     r.frames[0].frame = -1;
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // Non-negative frame in countdown_frames
     let mut r = make_replay();
     r.countdown_frames.push(make_frame(0, &[0], true));
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // has_cheat_code_data: Some(false) with cheats
     let mut r = make_replay();
     r.has_cheat_code_data = Some(false);
     r.cheat_codes.push(CheatCode::default());
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // save_source + legacy_save_loading_disabled conflict
     let mut r = make_replay();
@@ -1215,20 +1253,29 @@ fn serializer_validation_rejects_conflicting_inputs() {
         legacy_save_loading_disabled: Some(false),
         ..Default::default()
     });
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // input_kind Processed conflicts with backup_error_flags
     let mut r = make_replay();
     r.input_kind = Some(InputKind::Processed);
     r.match_settings.as_mut().unwrap().backup_error_flags = Some(1);
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // holder_port without InputKind::Raw
     let mut r = make_replay();
     let mut item = make_item_update(0);
     item.holder_port = Some(0);
     r.frames[0].items.push(item);
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // v7 triggers (plugin fields) require every item to have holder_port
     let mut r = make_replay();
@@ -1238,7 +1285,10 @@ fn serializer_validation_rejects_conflicting_inputs() {
         ..Default::default()
     });
     r.frames[0].items.push(make_item_update(0)); // holder_port == None
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // Invalid holder_port value (e.g., 4)
     let mut r = make_replay();
@@ -1246,7 +1296,10 @@ fn serializer_validation_rejects_conflicting_inputs() {
     let mut item = make_item_update(0);
     item.holder_port = Some(4);
     r.frames[0].items.push(item);
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // NUL byte inside gfx_plugin
     let mut r = make_replay();
@@ -1255,7 +1308,10 @@ fn serializer_validation_rejects_conflicting_inputs() {
         gfx_plugin: Some("bad\0id".to_string()),
         ..Default::default()
     });
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // Invalid SaveDataGroup.kind
     let mut c = make_core_only_replay();
@@ -1264,7 +1320,10 @@ fn serializer_validation_rejects_conflicting_inputs() {
         kind: 99,
         data: vec![1, 2, 3],
     });
-    assert!(matches!(serialize_replay(&c), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&c),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // Refuses malformed RemixSettings kind 1 or 2
     let mut r = make_replay();
@@ -1272,18 +1331,27 @@ fn serializer_validation_rejects_conflicting_inputs() {
         malformed_kinds: vec![RemixSettingsKind::MODE_GLOBALS],
         ..Default::default()
     });
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // Duplicate PauseSpan after_frame or mismatched PausedFrame
     let mut r = make_replay();
     r.pauses = vec![make_pause_span(0, 1, 0), make_pause_span(0, 1, 0)];
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     let mut r = make_replay();
     let mut span = make_pause_span(0, 1, 0);
     span.frames[0].frame = 1;
     r.pauses = vec![span];
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     let mut r = make_replay();
     let mut pf = make_paused_frame(0, 0, 0);
@@ -1291,7 +1359,10 @@ fn serializer_validation_rejects_conflicting_inputs() {
     let mut span = make_pause_span(0, 0, 0);
     span.frames.push(pf);
     r.pauses = vec![span];
-    assert!(matches!(serialize_replay(&r), Err(ReplayError::Serialization(_))));
+    assert!(matches!(
+        serialize_replay(&r),
+        Err(ReplayError::Serialization(_))
+    ));
 
     // UTF-8 multi-byte player name truncation preserves valid UTF-8 on round-trip
     let mut c = make_core_only_replay();

@@ -7,10 +7,8 @@ use rmgr::constants::{
     FORMAT_VERSION, GAME_FAMILY_WIDTH, GOOD_NAME_WIDTH, HEADER_SIZE, MAGIC, SMASH_64_FAMILY,
     V6_FORMAT_VERSION, V7_HEADER_SIZE,
 };
-use rmgr::file_id::{
-    FILE_ID_WIDTH, FileId, format_file_id, generate_file_id, parse_file_id,
-};
-use rmgr::{ReplayError, SerializableReplay, parse_header, parse_replay, serialize_replay};
+use rmgr::file_id::{format_file_id, generate_file_id, parse_file_id, FileId, FILE_ID_WIDTH};
+use rmgr::{parse_header, parse_replay, serialize_replay, ReplayError, SerializableReplay};
 
 use common::{make_core_only_replay, make_replay, test_file_id};
 
@@ -30,9 +28,9 @@ fn is_canonical_v4_uuid(s: &str) -> bool {
     if !matches!(b[19], b'8' | b'9' | b'a' | b'b') {
         return false;
     }
-    b.iter()
-        .enumerate()
-        .all(|(i, &c)| matches!(i, 8 | 13 | 18 | 23) || c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    b.iter().enumerate().all(|(i, &c)| {
+        matches!(i, 8 | 13 | 18 | 23) || c.is_ascii_digit() || (b'a'..=b'f').contains(&c)
+    })
 }
 
 #[test]

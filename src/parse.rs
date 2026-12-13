@@ -5,22 +5,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::binary::BinaryReader;
 use crate::compression::inflate_exact;
 use crate::constants::{
-    CLIENT_NAME_WIDTH, EventCode, FORMAT_VERSION, GAME_FAMILY_WIDTH, GOOD_NAME_WIDTH, HEADER_SIZE,
-    ITEM_UPDATE_SIZE_FAMILY_V7, ITEM_UPDATE_SIZE_WITHOUT_SCALE, MAGIC,
-    MATCH_SETTINGS_SIZE_FAMILY_V1, MATCH_SETTINGS_SIZE_FAMILY_V2, MATCH_SETTINGS_SIZE_FAMILY_V3,
-    MATCH_SETTINGS_SIZE_FAMILY_V5, MATCH_SETTINGS_SIZE_FAMILY_V6, MIN_READABLE_FORMAT_VERSION,
-    PLAYER_NAME_WIDTH, PLUGIN_ID_WIDTH, REMIX_SETTINGS_CHUNK_ELEMENTS, REMIX_SETTINGS_SIZE,
-    RemixSettingsKind, SAVE_DATA_CHUNK_BYTES, SAVE_DATA_SIZE, SESSION_SETTINGS_SIZE,
-    SESSION_SETTINGS_SIZE_FAMILY_V7, SMASH_64_FAMILY, STATE_FRAME_SIZE_SCHEMA_1, SaveDataKind,
-    V5_HEADER_SIZE, V7_HEADER_SIZE,
+    EventCode, RemixSettingsKind, SaveDataKind, CLIENT_NAME_WIDTH, FORMAT_VERSION,
+    GAME_FAMILY_WIDTH, GOOD_NAME_WIDTH, HEADER_SIZE, ITEM_UPDATE_SIZE_FAMILY_V7,
+    ITEM_UPDATE_SIZE_WITHOUT_SCALE, MAGIC, MATCH_SETTINGS_SIZE_FAMILY_V1,
+    MATCH_SETTINGS_SIZE_FAMILY_V2, MATCH_SETTINGS_SIZE_FAMILY_V3, MATCH_SETTINGS_SIZE_FAMILY_V5,
+    MATCH_SETTINGS_SIZE_FAMILY_V6, MIN_READABLE_FORMAT_VERSION, PLAYER_NAME_WIDTH, PLUGIN_ID_WIDTH,
+    REMIX_SETTINGS_CHUNK_ELEMENTS, REMIX_SETTINGS_SIZE, SAVE_DATA_CHUNK_BYTES, SAVE_DATA_SIZE,
+    SESSION_SETTINGS_SIZE, SESSION_SETTINGS_SIZE_FAMILY_V7, SMASH_64_FAMILY,
+    STATE_FRAME_SIZE_SCHEMA_1, V5_HEADER_SIZE, V7_HEADER_SIZE,
 };
 use crate::error::ReplayError;
-use crate::file_id::{FILE_ID_WIDTH, FileId};
+use crate::file_id::{FileId, FILE_ID_WIDTH};
 use crate::types::{
     CheatCode, Frame, FramePortData, GameEndReason, HandicapMode, InputFrame, ItemUpdate, MatchEnd,
-    MatchResult, MatchSettings, MatchStart, PORT_COUNT, PauseFrame, PauseSpan, PausedFrame,
-    PortIndex, RemixGameplaySettings, RemixSettingsData, RemixStageSettings, Replay, ReplayHeader,
-    SaveDataGroup, SessionSettings, SlotType, StateFrame,
+    MatchResult, MatchSettings, MatchStart, PauseFrame, PauseSpan, PausedFrame, PortIndex,
+    RemixGameplaySettings, RemixSettingsData, RemixStageSettings, Replay, ReplayHeader,
+    SaveDataGroup, SessionSettings, SlotType, StateFrame, PORT_COUNT,
 };
 
 /// Parses only the fixed-size `.rmgr` header (108 bytes for v5, 136 for v6, 152 for v7)
@@ -193,7 +193,8 @@ pub fn parse_replay(data: &[u8]) -> Result<Replay, ReplayError> {
 
         match EventCode::from_wire(code_byte) {
             Some(EventCode::MatchStart) => {
-                let size = require_declared_size(&declared_sizes, EventCode::MatchStart, "MatchStart")?;
+                let size =
+                    require_declared_size(&declared_sizes, EventCode::MatchStart, "MatchStart")?;
                 match_start = Some(read_known_payload(&mut reader, size, parse_match_start)?);
             }
             Some(EventCode::SessionSettings) => {
@@ -207,7 +208,8 @@ pub fn parse_replay(data: &[u8]) -> Result<Replay, ReplayError> {
                 })?);
             }
             Some(EventCode::CheatCode) => {
-                let size = require_declared_size(&declared_sizes, EventCode::CheatCode, "CheatCode")?;
+                let size =
+                    require_declared_size(&declared_sizes, EventCode::CheatCode, "CheatCode")?;
                 cheat_codes.push(read_known_payload(&mut reader, size, parse_cheat_code)?);
             }
             Some(EventCode::SaveData) => {
@@ -216,11 +218,10 @@ pub fn parse_replay(data: &[u8]) -> Result<Replay, ReplayError> {
                 save_assembler.push_chunk(chunk);
             }
             Some(EventCode::InputFrame) => {
-                let size = require_declared_size(&declared_sizes, EventCode::InputFrame, "InputFrame")?;
+                let size =
+                    require_declared_size(&declared_sizes, EventCode::InputFrame, "InputFrame")?;
                 let input = read_known_payload(&mut reader, size, parse_input_frame)?;
-                let slot = frame_entries
-                    .entry(input.frame)
-                    .or_insert_with(Default::default);
+                let slot = frame_entries.entry(input.frame).or_default();
                 let entry = slot[usize::from(input.port)].get_or_insert_with(Default::default);
                 entry.input = Some(input);
             }
@@ -239,22 +240,21 @@ pub fn parse_replay(data: &[u8]) -> Result<Replay, ReplayError> {
                 })?);
             }
             Some(EventCode::StateFrame) if is_smash64 => {
-                let size = require_declared_size(&declared_sizes, EventCode::StateFrame, "StateFrame")?;
-                let state = read_known_payload(&mut reader, size, |r| {
-                    parse_state_frame(r, size)
-                })?;
-                let slot = frame_entries
-                    .entry(state.frame)
-                    .or_insert_with(Default::default);
+                let size =
+                    require_declared_size(&declared_sizes, EventCode::StateFrame, "StateFrame")?;
+                let state = read_known_payload(&mut reader, size, |r| parse_state_frame(r, size))?;
+                let slot = frame_entries.entry(state.frame).or_default();
                 let entry = slot[usize::from(state.port)].get_or_insert_with(Default::default);
                 entry.state = Some(state);
             }
             Some(EventCode::MatchResult) if is_smash64 => {
-                let size = require_declared_size(&declared_sizes, EventCode::MatchResult, "MatchResult")?;
+                let size =
+                    require_declared_size(&declared_sizes, EventCode::MatchResult, "MatchResult")?;
                 match_result = Some(read_known_payload(&mut reader, size, parse_match_result)?);
             }
             Some(EventCode::ItemUpdate) if is_smash64 => {
-                let size = require_declared_size(&declared_sizes, EventCode::ItemUpdate, "ItemUpdate")?;
+                let size =
+                    require_declared_size(&declared_sizes, EventCode::ItemUpdate, "ItemUpdate")?;
                 let item = read_known_payload(&mut reader, size, |r| parse_item_update(r, size))?;
                 items_by_frame.entry(item.frame).or_default().push(item);
             }
@@ -274,7 +274,8 @@ pub fn parse_replay(data: &[u8]) -> Result<Replay, ReplayError> {
                 rng_seed_by_frame.insert(frame, seed);
             }
             Some(EventCode::PauseFrame) if is_smash64 => {
-                let size = require_declared_size(&declared_sizes, EventCode::PauseFrame, "PauseFrame")?;
+                let size =
+                    require_declared_size(&declared_sizes, EventCode::PauseFrame, "PauseFrame")?;
                 let pf = read_known_payload(&mut reader, size, parse_pause_frame)?;
                 pause_events_by_after_frame
                     .entry(pf.frame)
@@ -347,9 +348,7 @@ pub fn parse_replay(data: &[u8]) -> Result<Replay, ReplayError> {
             }
         }
         let items = items_by_frame.remove(&frame_number).unwrap_or_default();
-        let hazard_flags = hazard_flags_by_frame
-            .remove(&frame_number)
-            .unwrap_or(0);
+        let hazard_flags = hazard_flags_by_frame.remove(&frame_number).unwrap_or(0);
         let rng_seed = rng_seed_by_frame.get(&frame_number).copied();
         let built = Frame {
             frame: frame_number,
@@ -715,25 +714,19 @@ fn parse_state_frame(
     let combo_hit_count = reader.read_u32()?;
     let combo_damage = reader.read_u32()?;
 
-    let (
-        scale_x,
-        scale_y,
-        character_specific,
-        shield_health,
-        special_hit_status,
-        knockback_resist,
-    ) = if usize::from(declared_size) >= STATE_FRAME_SIZE_SCHEMA_1 + 21 {
-        (
-            Some(reader.read_f32()?),
-            Some(reader.read_f32()?),
-            Some(reader.read_i32()?),
-            Some(reader.read_i32()?),
-            Some(reader.read_u8()?),
-            Some(reader.read_f32()?),
-        )
-    } else {
-        (None, None, None, None, None, None)
-    };
+    let (scale_x, scale_y, character_specific, shield_health, special_hit_status, knockback_resist) =
+        if usize::from(declared_size) >= STATE_FRAME_SIZE_SCHEMA_1 + 21 {
+            (
+                Some(reader.read_f32()?),
+                Some(reader.read_f32()?),
+                Some(reader.read_i32()?),
+                Some(reader.read_i32()?),
+                Some(reader.read_u8()?),
+                Some(reader.read_f32()?),
+            )
+        } else {
+            (None, None, None, None, None, None)
+        };
 
     Ok(StateFrame {
         frame,
@@ -999,8 +992,7 @@ impl SaveDataAssembler {
             let expected_chunks_u64 = if chunk.total_size == 0 {
                 1
             } else {
-                (u64::from(chunk.total_size) + (SAVE_DATA_CHUNK_BYTES as u64 - 1))
-                    / SAVE_DATA_CHUNK_BYTES as u64
+                u64::from(chunk.total_size).div_ceil(SAVE_DATA_CHUNK_BYTES as u64)
             };
             let expected_chunks = usize::try_from(expected_chunks_u64).unwrap_or(usize::MAX);
             let valid_len = if chunk.total_size == 0 {
@@ -1041,11 +1033,9 @@ impl SaveDataAssembler {
         let valid_len = if chunk.total_size == 0 {
             0
         } else {
-            usize::try_from(
-                u64::from(chunk.total_size).saturating_sub(u64::from(chunk.offset)),
-            )
-            .unwrap_or(usize::MAX)
-            .min(SAVE_DATA_CHUNK_BYTES)
+            usize::try_from(u64::from(chunk.total_size).saturating_sub(u64::from(chunk.offset)))
+                .unwrap_or(usize::MAX)
+                .min(SAVE_DATA_CHUNK_BYTES)
         };
         let valid = !chunk.reserved_non_zero
             && chunk.total_size == active.total_size
@@ -1163,8 +1153,7 @@ impl RemixSettingsAssembler {
             let expected_chunks_u64 = if chunk.total_count == 0 {
                 1
             } else {
-                (u64::from(chunk.total_count) + (REMIX_SETTINGS_CHUNK_ELEMENTS as u64 - 1))
-                    / REMIX_SETTINGS_CHUNK_ELEMENTS as u64
+                u64::from(chunk.total_count).div_ceil(REMIX_SETTINGS_CHUNK_ELEMENTS as u64)
             };
             let expected_chunks = usize::try_from(expected_chunks_u64).unwrap_or(usize::MAX);
             let valid_len = if chunk.total_count == 0 {
@@ -1205,11 +1194,9 @@ impl RemixSettingsAssembler {
         let valid_len = if chunk.total_count == 0 {
             0
         } else {
-            usize::try_from(
-                u64::from(chunk.total_count).saturating_sub(u64::from(chunk.offset)),
-            )
-            .unwrap_or(usize::MAX)
-            .min(REMIX_SETTINGS_CHUNK_ELEMENTS)
+            usize::try_from(u64::from(chunk.total_count).saturating_sub(u64::from(chunk.offset)))
+                .unwrap_or(usize::MAX)
+                .min(REMIX_SETTINGS_CHUNK_ELEMENTS)
         };
         let valid = !chunk.reserved_non_zero
             && chunk.total_count == active.total_count
@@ -1235,7 +1222,11 @@ impl RemixSettingsAssembler {
 
         let (toggles, toggles_capture_source) = match kind0 {
             Some(k) => (
-                if k.total_count > 0 { Some(k.values) } else { None },
+                if k.total_count > 0 {
+                    Some(k.values)
+                } else {
+                    None
+                },
                 Some(k.capture_source),
             ),
             None => (None, None),

@@ -3,8 +3,8 @@ use std::fs;
 use std::process;
 
 use rmgr::{
-    Language, MatchStart, PortIndex, Replay, SlotType, get_character_name, get_item_kind_name,
-    get_port_timeline, get_seated_ports, get_stage_name, is_item_held, parse_replay,
+    get_character_name, get_item_kind_name, get_port_timeline, get_seated_ports, get_stage_name,
+    is_item_held, parse_replay, Language, MatchStart, PortIndex, Replay, SlotType,
 };
 
 fn player_label(match_start: &MatchStart, port: PortIndex) -> String {
@@ -130,7 +130,12 @@ fn inspect_file(path: &str) -> Result<(), Box<dyn std::error::Error>> {
         let char_label = replay
             .match_settings
             .as_ref()
-            .map(|ms| format!(" — {}", get_character_name(ms.character_id[idx], Language::En)))
+            .map(|ms| {
+                format!(
+                    " — {}",
+                    get_character_name(ms.character_id[idx], Language::En)
+                )
+            })
             .unwrap_or_default();
         let slot_str = match replay.match_start.slot_type[idx] {
             SlotType::Human => "human",

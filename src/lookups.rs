@@ -1362,10 +1362,7 @@ pub const fn is_samus_character(id: u8) -> bool {
 pub const fn is_link_character(id: u8) -> bool {
     matches!(
         id,
-        CharacterId::LINK
-            | CharacterId::POLYGON_LINK
-            | CharacterId::LINK_JP
-            | CharacterId::LINK_EU
+        CharacterId::LINK | CharacterId::POLYGON_LINK | CharacterId::LINK_JP | CharacterId::LINK_EU
     )
 }
 
@@ -1521,11 +1518,7 @@ fn is_te_good_name(good_name: Option<&str>) -> bool {
 /// Returns the display name for `stage_id` in `lang`, applying the 19XXTE `0x0E`
 /// ("Battlefield") override when `good_name` matches a 19XXTE build.
 #[must_use]
-pub fn get_stage_name(
-    id: u8,
-    lang: Language,
-    good_name: Option<&str>,
-) -> Cow<'static, str> {
+pub fn get_stage_name(id: u8, lang: Language, good_name: Option<&str>) -> Cow<'static, str> {
     if id == StageId::DUEL_ZONE && is_te_good_name(good_name) {
         return Cow::Borrowed(match lang {
             Language::En => "Battlefield",
@@ -2160,9 +2153,13 @@ fn remix_setting_value_slice(field: &str) -> Option<&'static [&'static str]> {
         "shield_stun" | "shieldStun" => {
             Some(&["Default", "Japanese", "Melee", "Brawl", "Ultimate"])
         }
-        "z_cancel" | "zCancel" => {
-            Some(&["Default", "Disabled", "Melee (7 frames)", "Auto", "Glide Mode"])
-        }
+        "z_cancel" | "zCancel" => Some(&[
+            "Default",
+            "Disabled",
+            "Melee (7 frames)",
+            "Auto",
+            "Glide Mode",
+        ]),
         "punish_failed_z_cancel" | "punishFailedZCancel" => Some(&[
             "Off",
             "7% Damage",
@@ -2199,9 +2196,7 @@ fn remix_setting_value_slice(field: &str) -> Option<&'static [&'static str]> {
             "2/3", "3/4",
         ]),
         "special_zoom" | "specialZoom" => Some(&["Off", "Match End", "Any KO"]),
-        "blastzone_warp" | "blastzoneWarp" => {
-            Some(&["Off", "Left/Right", "Top/Bottom", "All"])
-        }
+        "blastzone_warp" | "blastzoneWarp" => Some(&["Off", "Left/Right", "Top/Bottom", "All"]),
         "single_button_mode" | "singleButtonMode" => Some(&[
             "Off",
             "\"A\"",
@@ -2229,9 +2224,7 @@ fn remix_setting_value_slice(field: &str) -> Option<&'static [&'static str]> {
             "Backfire Never",
         ]),
         "stage_select_layout" | "stageSelectLayout" => Some(&["Normal", "Tournament"]),
-        "hazard_mode" | "hazardMode" => {
-            Some(&["Normal", "Hazards Off", "Movement Off", "All Off"])
-        }
+        "hazard_mode" | "hazardMode" => Some(&["Normal", "Hazards Off", "Movement Off", "All Off"]),
         "whispy_mode" | "whispyMode" => Some(&["Normal", "Japanese", "Super", "Hyper"]),
         "saffron_pokemon_rate" | "saffronPokemonRate" => {
             Some(&["Normal", "Super", "Hyper", "Quick Attack"])

@@ -1,21 +1,21 @@
 use rmgr::lookups::{
-    ACTION_STATE_NAMES, ACTION_STATE_NAMES_JA, ActionStateId, CHARACTER_NAMES, CHARACTER_NAMES_JA,
-    CharacterFamily, CharacterGroup, CharacterId, GoodName, IT_KIND_NAMES, ITKind, ItemLinkId,
-    JP_ORIGINAL_12_IDS, Language, NA_ORIGINAL_12_IDS, RECOGNIZED_ROMS, STAGE_NAMES, STAGE_NAMES_JA,
-    StageId, TEAM_COLOR_NAMES, TEAM_NAMES, WP_KIND_NAMES, WPKind, get_action_state_name,
-    get_character_action_state_names, get_character_family, get_character_group,
-    get_character_name, get_game_definitions, get_item_kind_name, get_recognized_rom_by_good_name,
-    get_recognized_rom_by_md5, get_remix_setting_value_name, get_stage_name, is_attack_state,
-    is_captain_falcon_character, is_capture_state, is_crouch_state, is_damage_state,
-    is_dead_or_respawning_state, is_dead_state, is_donkey_kong_character, is_down_bound_state,
-    is_down_state, is_electric_hit_state, is_fox_character, is_get_up_attack_state, is_grab_state,
-    is_heavy_landing_state, is_jigglypuff_character, is_jp_original_12, is_jump_squat_state,
-    is_jump_state, is_kirby_character, is_landing_state, is_ledge_grab_state, is_ledge_state,
-    is_link_character, is_luigi_character, is_mario_character, is_na_original_12,
-    is_ness_character, is_pikachu_character, is_prone_state, is_respawn_state,
-    is_roll_forward_state, is_roll_state, is_samus_character, is_shield_break_state,
-    is_shield_state, is_shield_stun_state, is_tech_roll_state, is_tech_state, is_tumble_state,
-    is_yoshi_character, team_color_for_team,
+    get_action_state_name, get_character_action_state_names, get_character_family,
+    get_character_group, get_character_name, get_game_definitions, get_item_kind_name,
+    get_recognized_rom_by_good_name, get_recognized_rom_by_md5, get_remix_setting_value_name,
+    get_stage_name, is_attack_state, is_captain_falcon_character, is_capture_state,
+    is_crouch_state, is_damage_state, is_dead_or_respawning_state, is_dead_state,
+    is_donkey_kong_character, is_down_bound_state, is_down_state, is_electric_hit_state,
+    is_fox_character, is_get_up_attack_state, is_grab_state, is_heavy_landing_state,
+    is_jigglypuff_character, is_jp_original_12, is_jump_squat_state, is_jump_state,
+    is_kirby_character, is_landing_state, is_ledge_grab_state, is_ledge_state, is_link_character,
+    is_luigi_character, is_mario_character, is_na_original_12, is_ness_character,
+    is_pikachu_character, is_prone_state, is_respawn_state, is_roll_forward_state, is_roll_state,
+    is_samus_character, is_shield_break_state, is_shield_state, is_shield_stun_state,
+    is_tech_roll_state, is_tech_state, is_tumble_state, is_yoshi_character, team_color_for_team,
+    ActionStateId, CharacterFamily, CharacterGroup, CharacterId, GoodName, ITKind, ItemLinkId,
+    Language, StageId, WPKind, ACTION_STATE_NAMES, ACTION_STATE_NAMES_JA, CHARACTER_NAMES,
+    CHARACTER_NAMES_JA, IT_KIND_NAMES, JP_ORIGINAL_12_IDS, NA_ORIGINAL_12_IDS, RECOGNIZED_ROMS,
+    STAGE_NAMES, STAGE_NAMES_JA, TEAM_COLOR_NAMES, TEAM_NAMES, WP_KIND_NAMES,
 };
 
 fn assert_strictly_sorted<K: Ord + std::fmt::Debug>(pairs: &[(K, &str)], name: &str) {
@@ -48,12 +48,30 @@ fn all_binary_searched_lookup_tables_are_strictly_sorted() {
 
 #[test]
 fn character_lookups_and_predicates() {
-    assert_eq!(get_character_name(CharacterId::MARIO, Language::En), "Mario");
-    assert_eq!(get_character_name(CharacterId::MARIO, Language::Ja), "マリオ");
-    assert_eq!(get_character_name(CharacterId::JIGGLYPUFF, Language::En), "Jigglypuff");
-    assert_eq!(get_character_name(CharacterId::JIGGLYPUFF, Language::Ja), "プリン");
-    assert_eq!(get_character_name(CharacterId::FALCO, Language::En), "Falco");
-    assert_eq!(get_character_name(CharacterId::FALCO, Language::Ja), "ファルコ");
+    assert_eq!(
+        get_character_name(CharacterId::MARIO, Language::En),
+        "Mario"
+    );
+    assert_eq!(
+        get_character_name(CharacterId::MARIO, Language::Ja),
+        "マリオ"
+    );
+    assert_eq!(
+        get_character_name(CharacterId::JIGGLYPUFF, Language::En),
+        "Jigglypuff"
+    );
+    assert_eq!(
+        get_character_name(CharacterId::JIGGLYPUFF, Language::Ja),
+        "プリン"
+    );
+    assert_eq!(
+        get_character_name(CharacterId::FALCO, Language::En),
+        "Falco"
+    );
+    assert_eq!(
+        get_character_name(CharacterId::FALCO, Language::Ja),
+        "ファルコ"
+    );
     assert_eq!(get_character_name(0x99, Language::En), "Character 0x99");
     assert_eq!(get_character_name(0x99, Language::Ja), "キャラクター 0x99");
 
@@ -84,14 +102,26 @@ fn character_lookups_and_predicates() {
         assert!(is_jp_original_12(id));
         assert_eq!(get_character_group(id), CharacterGroup::Jp);
     }
-    assert_eq!(get_character_group(CharacterId::FALCO), CharacterGroup::Remix);
-    assert_eq!(get_character_group(CharacterId::GIANT_DK), CharacterGroup::Remix);
+    assert_eq!(
+        get_character_group(CharacterId::FALCO),
+        CharacterGroup::Remix
+    );
+    assert_eq!(
+        get_character_group(CharacterId::GIANT_DK),
+        CharacterGroup::Remix
+    );
 }
 
 #[test]
 fn stage_and_recognized_rom_lookups() {
-    assert_eq!(get_stage_name(StageId::DREAM_LAND, Language::En, None), "Dream Land");
-    assert_eq!(get_stage_name(StageId::DREAM_LAND, Language::Ja, None), "プププランド");
+    assert_eq!(
+        get_stage_name(StageId::DREAM_LAND, Language::En, None),
+        "Dream Land"
+    );
+    assert_eq!(
+        get_stage_name(StageId::DREAM_LAND, Language::Ja, None),
+        "プププランド"
+    );
     assert_eq!(get_stage_name(0xfe, Language::En, None), "Stage 0xfe");
     assert_eq!(get_stage_name(0xfe, Language::Ja, None), "ステージ 0xfe");
 
@@ -139,8 +169,14 @@ fn stage_and_recognized_rom_lookups() {
 
 #[test]
 fn action_state_lookups_and_character_specific_states() {
-    assert_eq!(get_action_state_name(ActionStateId::IDLE, Language::En, None), "Idle");
-    assert_eq!(get_action_state_name(ActionStateId::IDLE, Language::Ja, None), "待機");
+    assert_eq!(
+        get_action_state_name(ActionStateId::IDLE, Language::En, None),
+        "Idle"
+    );
+    assert_eq!(
+        get_action_state_name(ActionStateId::IDLE, Language::Ja, None),
+        "待機"
+    );
     assert_eq!(
         get_action_state_name(ActionStateId::DOWN_WAIT_D, Language::En, None),
         "DownWaitD (Missed Tech)"
@@ -215,7 +251,10 @@ fn action_state_lookups_and_character_specific_states() {
         get_action_state_name(0x0dc, Language::En, Some(CharacterId::BOWSER)),
         "Special 0xdc"
     );
-    assert_eq!(get_action_state_name(0x0dc, Language::Ja, None), "必殺技 0xdc");
+    assert_eq!(
+        get_action_state_name(0x0dc, Language::Ja, None),
+        "必殺技 0xdc"
+    );
 
     assert_eq!(
         get_character_family(CharacterId::POLYGON_MARIO),
@@ -295,10 +334,7 @@ fn item_team_and_remix_setting_lookups() {
     );
     assert_eq!(get_item_kind_name(ItemLinkId::WEAPON, 0x99), "Weapon 0x99");
     assert_eq!(get_item_kind_name(ItemLinkId::ITEM, 0x99), "Item 0x99");
-    assert_eq!(
-        get_item_kind_name(9, 1),
-        "Unknown (linkId 0x9, kind 0x1)"
-    );
+    assert_eq!(get_item_kind_name(9, 1), "Unknown (linkId 0x9, kind 0x1)");
 
     assert_eq!(team_color_for_team(0), Some(0));
     assert_eq!(team_color_for_team(1), Some(1));
@@ -314,7 +350,10 @@ fn item_team_and_remix_setting_lookups() {
     assert_eq!(get_remix_setting_value_name("z_cancel", 3), "Auto");
     assert_eq!(get_remix_setting_value_name("zCancel", 3), "Auto");
     assert_eq!(get_remix_setting_value_name("game_speed", 6), "3.0x");
-    assert_eq!(get_remix_setting_value_name("hazard_mode", 1), "Hazards Off");
+    assert_eq!(
+        get_remix_setting_value_name("hazard_mode", 1),
+        "Hazards Off"
+    );
     assert_eq!(get_remix_setting_value_name("hitstun", 9), "hitstun 9");
     assert_eq!(
         get_remix_setting_value_name("unknown_field", 0),

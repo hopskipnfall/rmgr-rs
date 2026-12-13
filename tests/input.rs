@@ -1,7 +1,7 @@
 mod common;
 
-use rmgr::constants::{BACKUP_ERROR_HALF_STICK_RANGE, ButtonBit};
-use rmgr::input::{ControllerInput, InputKind, derive_processed_input, input_kind};
+use rmgr::constants::{ButtonBit, BACKUP_ERROR_HALF_STICK_RANGE};
+use rmgr::input::{derive_processed_input, input_kind, ControllerInput, InputKind};
 use rmgr::{parse_replay, serialize_replay};
 
 use common::{make_core_only_replay, make_replay};

@@ -480,7 +480,9 @@ pub fn get_remix_201_toggle<'a>(
     }
 
     let mode_globals = rs.mode_globals.as_deref()?;
-    if mode_globals.get(RemixModeGlobalIndex::SRAM_REVISION).copied()
+    if mode_globals
+        .get(RemixModeGlobalIndex::SRAM_REVISION)
+        .copied()
         != Some(REMIX_2_0_1_SRAM_REVISION)
     {
         return None;

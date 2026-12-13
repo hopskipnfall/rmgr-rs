@@ -1,15 +1,16 @@
 #![allow(dead_code)]
 
+use rmgr::compression::deflate;
 use rmgr::constants::{
     CLIENT_NAME_WIDTH, GAME_FAMILY_WIDTH, GOOD_NAME_WIDTH, HEADER_SIZE, MAGIC, SMASH_64_FAMILY,
     SMASH_64_FAMILY_VERSION, V5_HEADER_SIZE, V6_FORMAT_VERSION,
 };
-use rmgr::compression::deflate;
-use rmgr::file_id::{FileId, parse_file_id};
+use rmgr::file_id::{parse_file_id, FileId};
 use rmgr::types::{
     Frame, FramePortData, GameEndReason, HandicapMode, InputFrame, ItemUpdate, MatchEnd,
-    MatchResult, MatchSettings, MatchStart, PORT_COUNT, PauseFrame, PauseSpan, PausedFrame,
-    PortIndex, RemixGameplaySettings, RemixStageSettings, SerializableReplay, SlotType, StateFrame,
+    MatchResult, MatchSettings, MatchStart, PauseFrame, PauseSpan, PausedFrame, PortIndex,
+    RemixGameplaySettings, RemixStageSettings, SerializableReplay, SlotType, StateFrame,
+    PORT_COUNT,
 };
 
 pub(crate) fn test_file_id() -> FileId {
