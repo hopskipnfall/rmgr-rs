@@ -1,6 +1,9 @@
 //! Binary `.rmgr` parser supporting container versions 5-7 and `smash64` family versions 1-7.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{ErrorKind, Read};
+
+use flate2::read::ZlibDecoder;
 
 use crate::binary::BinaryReader;
 use crate::compression::inflate_exact;
@@ -18,8 +21,8 @@ use crate::error::ReplayError;
 use crate::file_id::{FileId, FILE_ID_WIDTH};
 use crate::types::{
     CheatCode, Frame, FramePortData, GameEndReason, HandicapMode, InputFrame, ItemUpdate, MatchEnd,
-    MatchResult, MatchSettings, MatchStart, PauseFrame, PauseSpan, PausedFrame, PortIndex,
-    RemixGameplaySettings, RemixSettingsData, RemixStageSettings, Replay, ReplayHeader,
+    MatchMetadata, MatchResult, MatchSettings, MatchStart, PauseFrame, PauseSpan, PausedFrame,
+    PortIndex, RemixGameplaySettings, RemixSettingsData, RemixStageSettings, Replay, ReplayHeader,
     SaveDataGroup, SessionSettings, SlotType, StateFrame, PORT_COUNT,
 };
 
@@ -111,6 +114,275 @@ pub fn parse_header(data: &[u8]) -> Result<ReplayHeader, ReplayError> {
     })
 }
 
+/// Reads and parses only the fixed-size `.rmgr` header (108 bytes for v5, 136 for v6,
+/// 152 for v7) from a [`Read`] source without decompressing or reading the event stream.
+///
+/// On success, `reader` is left positioned at the first byte of the compressed event stream.
+pub fn parse_header_from_reader<R: Read>(mut reader: R) -> Result<ReplayHeader, ReplayError> {
+    let mut buf = [0u8; V7_HEADER_SIZE];
+    read_exact_raw(&mut reader, &mut buf[..5], "magic and version (5 bytes)")?;
+
+    let magic = [buf[0], buf[1], buf[2], buf[3]];
+    if &magic != MAGIC {
+        return Err(ReplayError::BadMagic(magic));
+    }
+
+    let version = buf[4];
+    if !(MIN_READABLE_FORMAT_VERSION..=FORMAT_VERSION).contains(&version) {
+        return Err(ReplayError::UnsupportedVersion(version));
+    }
+
+    let expected_header_size = match version {
+        5 => V5_HEADER_SIZE,
+        6 => HEADER_SIZE,
+        7 => V7_HEADER_SIZE,
+        _ => unreachable!(),
+    };
+
+    read_exact_raw(
+        &mut reader,
+        &mut buf[5..expected_header_size],
+        &format!("format version {version} header ({expected_header_size} bytes)"),
+    )?;
+    parse_header(&buf[..expected_header_size])
+}
+
+/// Parses the `.rmgr` header and match preamble (`MatchStart`, `SessionSettings`,
+/// initial `CheatCode`s, initial `SaveData`, `MatchSettings`, and `RemixSettings`),
+/// stopping decompression before the first frame event.
+///
+/// Use this (or [`parse_match_metadata_from_reader`]) when indexing or filtering
+/// large directories of replays by player, stage, character, or match settings
+/// without inflating the full frame stream.
+pub fn parse_match_metadata(data: &[u8]) -> Result<MatchMetadata, ReplayError> {
+    parse_match_metadata_from_reader(data)
+}
+
+/// Streams a `.rmgr` header and match preamble from any [`Read`] source,
+/// inflating only up to the first frame or match-end event.
+///
+/// This avoids reading whole `.rmgr` files into memory or decompressing frame
+/// data when scanning large replay directories.
+pub fn parse_match_metadata_from_reader<R: Read>(
+    mut reader: R,
+) -> Result<MatchMetadata, ReplayError> {
+    let header = parse_header_from_reader(&mut reader)?;
+    if header.uncompressed_length == 0 {
+        return Err(ReplayError::EmptyEventStream);
+    }
+
+    let compressed_limited = reader.take(u64::from(header.compressed_length));
+    let mut stream =
+        ZlibDecoder::new(compressed_limited).take(u64::from(header.uncompressed_length));
+
+    let Some(first_code) = read_optional_u8_stream(&mut stream)? else {
+        return Err(ReplayError::EmptyEventStream);
+    };
+    if first_code != EventCode::EventPayloads.as_u8() {
+        return Err(ReplayError::MalformedStream(format!(
+            "expected EventPayloads (0x{:02x}) as the first event, got 0x{first_code:02x}",
+            EventCode::EventPayloads.as_u8()
+        )));
+    }
+
+    let mut count_byte = [0u8; 1];
+    read_exact_stream(&mut stream, &mut count_byte, "EventPayloads entry count")?;
+    let count = usize::from(count_byte[0]);
+    let mut payloads_buf = vec![0u8; 1 + count * 3];
+    payloads_buf[0] = count_byte[0];
+    if count > 0 {
+        read_exact_stream(&mut stream, &mut payloads_buf[1..], "EventPayloads table")?;
+    }
+    let mut payloads_reader = BinaryReader::new(&payloads_buf);
+    let declared_sizes = parse_event_payloads(&mut payloads_reader)?;
+
+    let is_smash64 = header.game_family == SMASH_64_FAMILY;
+    let has_cheat_code_data = declared_sizes[usize::from(EventCode::CheatCode.as_u8())].is_some();
+    let has_save_data = declared_sizes[usize::from(EventCode::SaveData.as_u8())].is_some();
+    let has_pause_data =
+        is_smash64 && declared_sizes[usize::from(EventCode::PauseFrame.as_u8())].is_some();
+    let has_remix_settings =
+        is_smash64 && declared_sizes[usize::from(EventCode::RemixSettings.as_u8())].is_some();
+    let has_item_holder_data = is_smash64
+        && declared_sizes[usize::from(EventCode::ItemUpdate.as_u8())]
+            .is_some_and(|s| usize::from(s) >= ITEM_UPDATE_SIZE_FAMILY_V7);
+
+    let mut match_start: Option<MatchStart> = None;
+    let mut session_settings: Option<SessionSettings> = None;
+    let mut cheat_codes: Vec<CheatCode> = Vec::new();
+    let mut match_settings: Option<MatchSettings> = None;
+
+    let mut save_assembler = SaveDataAssembler::default();
+    let mut remix_assembler = RemixSettingsAssembler::default();
+    let mut payload_buf: Vec<u8> = Vec::new();
+
+    while let Some(code_byte) = read_optional_u8_stream(&mut stream)? {
+        let code = EventCode::from_wire(code_byte);
+        let stops_preamble = match code {
+            Some(EventCode::InputFrame | EventCode::MatchEnd) => true,
+            Some(
+                EventCode::StateFrame
+                | EventCode::ItemUpdate
+                | EventCode::StageHazardUpdate
+                | EventCode::MatchResult
+                | EventCode::RngSeed
+                | EventCode::PauseFrame,
+            ) if is_smash64 => true,
+            _ => false,
+        };
+        if stops_preamble {
+            break;
+        }
+
+        if code_byte != EventCode::SaveData.as_u8() {
+            save_assembler.finalize_active();
+        }
+        if code_byte != EventCode::RemixSettings.as_u8() {
+            remix_assembler.finalize_active();
+        }
+
+        match code {
+            Some(EventCode::MatchStart) => {
+                let size =
+                    require_declared_size(&declared_sizes, EventCode::MatchStart, "MatchStart")?;
+                match_start = Some(read_known_payload_stream(
+                    &mut stream,
+                    &mut payload_buf,
+                    size,
+                    parse_match_start,
+                )?);
+            }
+            Some(EventCode::SessionSettings) => {
+                let size = require_declared_size(
+                    &declared_sizes,
+                    EventCode::SessionSettings,
+                    "SessionSettings",
+                )?;
+                session_settings = Some(read_known_payload_stream(
+                    &mut stream,
+                    &mut payload_buf,
+                    size,
+                    |r| parse_session_settings(r, has_save_data, size),
+                )?);
+            }
+            Some(EventCode::CheatCode) => {
+                let size =
+                    require_declared_size(&declared_sizes, EventCode::CheatCode, "CheatCode")?;
+                cheat_codes.push(read_known_payload_stream(
+                    &mut stream,
+                    &mut payload_buf,
+                    size,
+                    parse_cheat_code,
+                )?);
+            }
+            Some(EventCode::SaveData) => {
+                let size = require_declared_size(&declared_sizes, EventCode::SaveData, "SaveData")?;
+                let chunk = read_known_payload_stream(
+                    &mut stream,
+                    &mut payload_buf,
+                    size,
+                    parse_save_data_chunk,
+                )?;
+                save_assembler.push_chunk(chunk);
+            }
+            Some(EventCode::MatchSettings) if is_smash64 => {
+                let size = require_declared_size(
+                    &declared_sizes,
+                    EventCode::MatchSettings,
+                    "MatchSettings",
+                )?;
+                match_settings = Some(read_known_payload_stream(
+                    &mut stream,
+                    &mut payload_buf,
+                    size,
+                    |r| parse_match_settings(r, size),
+                )?);
+            }
+            Some(EventCode::RemixSettings) if is_smash64 => {
+                let size = require_declared_size(
+                    &declared_sizes,
+                    EventCode::RemixSettings,
+                    "RemixSettings",
+                )?;
+                let chunk = read_known_payload_stream(
+                    &mut stream,
+                    &mut payload_buf,
+                    size,
+                    parse_remix_settings_chunk,
+                )?;
+                remix_assembler.push_chunk(chunk);
+            }
+            _ => {
+                let size = declared_sizes[usize::from(code_byte)].ok_or_else(|| {
+                    ReplayError::MalformedStream(format!(
+                        "unrecognized event code 0x{code_byte:02x} with no declared size in EventPayloads"
+                    ))
+                })?;
+                payload_buf.resize(usize::from(size), 0);
+                read_exact_stream(
+                    &mut stream,
+                    &mut payload_buf,
+                    &format!("unknown event 0x{code_byte:02x} payload"),
+                )?;
+            }
+        }
+    }
+
+    save_assembler.finalize_active();
+    remix_assembler.finalize_active();
+
+    let match_start = match_start
+        .ok_or_else(|| ReplayError::MalformedStream("file has no MatchStart event".to_string()))?;
+    if is_smash64 && match_settings.is_none() {
+        return Err(ReplayError::MalformedStream(
+            "file declares a recognized game_family but has no MatchSettings event".to_string(),
+        ));
+    }
+
+    let (save_data, malformed_save_data_kinds) = save_assembler.finish();
+    let remix_settings = remix_assembler.finish();
+
+    Ok(MatchMetadata {
+        header,
+        match_start,
+        session_settings,
+        cheat_codes,
+        has_cheat_code_data,
+        save_data,
+        has_save_data,
+        malformed_save_data_kinds,
+        match_settings,
+        remix_settings,
+        has_remix_settings,
+        has_pause_data,
+        has_item_holder_data,
+    })
+}
+
+/// Parses a complete `.rmgr` replay file from any [`Read`] source (container versions 5, 6, and 7).
+pub fn parse_replay_from_reader<R: Read>(mut reader: R) -> Result<Replay, ReplayError> {
+    let header = parse_header_from_reader(&mut reader)?;
+    let compressed_len = usize::try_from(header.compressed_length).map_err(|_| {
+        ReplayError::Truncated(format!(
+            "compressed_length {} exceeds platform address space",
+            header.compressed_length
+        ))
+    })?;
+    let mut compressed = Vec::new();
+    let mut limited = reader.take(u64::from(header.compressed_length));
+    limited
+        .read_to_end(&mut compressed)
+        .map_err(|e| ReplayError::Io(e.to_string()))?;
+    if compressed.len() < compressed_len {
+        return Err(ReplayError::Truncated(format!(
+            "header declares compressed_length {}, but only {} bytes remain",
+            header.compressed_length,
+            compressed.len()
+        )));
+    }
+    parse_replay_body(header, &compressed)
+}
+
 /// Parses a complete `.rmgr` replay file from raw bytes (container versions 5, 6, and 7).
 pub fn parse_replay(data: &[u8]) -> Result<Replay, ReplayError> {
     let header = parse_header(data)?;
@@ -138,6 +410,10 @@ pub fn parse_replay(data: &[u8]) -> Result<Replay, ReplayError> {
     }
 
     let compressed = &data[header_size..compressed_end];
+    parse_replay_body(header, compressed)
+}
+
+fn parse_replay_body(header: ReplayHeader, compressed: &[u8]) -> Result<Replay, ReplayError> {
     let event_bytes = inflate_exact(compressed, header.uncompressed_length)?;
     if event_bytes.is_empty() {
         return Err(ReplayError::EmptyEventStream);
@@ -422,6 +698,65 @@ fn read_known_payload<T>(
     parse_fn(&mut payload_reader).map_err(|err| match err {
         ReplayError::MalformedStream(msg) => ReplayError::MalformedStream(format!(
             "failed to parse {declared_size}-byte event payload at offset {start}: {msg}"
+        )),
+        other => other,
+    })
+}
+
+fn read_exact_raw<R: Read>(reader: &mut R, buf: &mut [u8], what: &str) -> Result<(), ReplayError> {
+    reader.read_exact(buf).map_err(|e| {
+        if e.kind() == ErrorKind::UnexpectedEof {
+            ReplayError::Truncated(format!("unexpected EOF while reading {what}"))
+        } else {
+            ReplayError::Io(e.to_string())
+        }
+    })
+}
+
+fn read_optional_u8_stream<R: Read>(stream: &mut R) -> Result<Option<u8>, ReplayError> {
+    let mut byte = [0u8; 1];
+    loop {
+        match stream.read(&mut byte) {
+            Ok(0) => return Ok(None),
+            Ok(_) => return Ok(Some(byte[0])),
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(ReplayError::Decompress(e.to_string())),
+        }
+    }
+}
+
+fn read_exact_stream<R: Read>(
+    stream: &mut R,
+    buf: &mut [u8],
+    what: &str,
+) -> Result<(), ReplayError> {
+    stream.read_exact(buf).map_err(|e| {
+        if e.kind() == ErrorKind::UnexpectedEof {
+            ReplayError::MalformedStream(format!(
+                "unexpected end of event stream while reading {what}"
+            ))
+        } else {
+            ReplayError::Decompress(e.to_string())
+        }
+    })
+}
+
+fn read_known_payload_stream<R: Read, T>(
+    stream: &mut R,
+    payload_buf: &mut Vec<u8>,
+    declared_size: u16,
+    parse_fn: impl FnOnce(&mut BinaryReader<'_>) -> Result<T, ReplayError>,
+) -> Result<T, ReplayError> {
+    payload_buf.resize(usize::from(declared_size), 0);
+    read_exact_stream(
+        stream,
+        payload_buf,
+        &format!("{declared_size}-byte event payload"),
+    )?;
+    let mut payload_reader = BinaryReader::new(payload_buf);
+    parse_fn(&mut payload_reader).map_err(|err| match err {
+        ReplayError::MalformedStream(msg) => ReplayError::MalformedStream(format!(
+            "failed to parse {declared_size}-byte event payload: {msg}"
         )),
         other => other,
     })

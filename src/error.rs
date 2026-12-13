@@ -54,6 +54,10 @@ pub enum ReplayError {
     /// Serialization failed due to invalid or conflicting replay data.
     #[error("serialization error: {0}")]
     Serialization(String),
+
+    /// An underlying I/O error occurred while reading from a stream.
+    #[error("I/O error: {0}")]
+    Io(String),
 }
 
 fn format_magic(bytes: &[u8; 4]) -> String {

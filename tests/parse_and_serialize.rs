@@ -1409,3 +1409,194 @@ fn serde_json_round_trip_preserves_replay_and_file_id_string() {
     let ser_restored: rmgr::types::SerializableReplay = serde_json::from_str(&ser_json).unwrap();
     assert_eq!(ser_restored, serializable);
 }
+
+struct CountingReader<R> {
+    inner: R,
+    bytes_read: usize,
+}
+
+impl<R> CountingReader<R> {
+    fn new(inner: R) -> Self {
+        Self {
+            inner,
+            bytes_read: 0,
+        }
+    }
+}
+
+impl<R: std::io::Read> std::io::Read for CountingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.bytes_read += n;
+        Ok(n)
+    }
+}
+
+#[test]
+fn parse_match_metadata_and_readers_match_full_parse_and_stop_early() {
+    use rmgr::{
+        parse_header_from_reader, parse_match_metadata, parse_match_metadata_from_reader,
+        parse_replay_from_reader,
+    };
+
+    let mut serializable = make_replay();
+    serializable.input_kind = Some(InputKind::Raw);
+    serializable.session_settings = Some(SessionSettings {
+        count_per_op: 2,
+        count_per_op_denom_pot: 0,
+        si_dma_duration: 2304,
+        expansion_pak: true,
+        save_type: 2,
+        randomize_interrupt: false,
+        save_source: Some(SaveSource::OWN),
+        legacy_save_loading_disabled: None,
+        gfx_plugin: Some("RMG-Video-Null".to_string()),
+        rsp_plugin: Some("mupen64plus-rsp-hle".to_string()),
+        frame_buffer_emulation: Some(FRAME_BUFFER_EMULATION_UNKNOWN),
+    });
+    serializable.cheat_codes = vec![CheatCode {
+        frame: 0,
+        cheat_index: 0,
+        address: 0x800A_4AC0,
+        value: 0x0001,
+    }];
+    serializable.save_data = vec![SaveDataGroup {
+        frame: 0,
+        kind: SaveDataKind::SRAM,
+        data: vec![0x5A; 1500],
+    }];
+    serializable.remix_settings = Some(RemixSettingsData {
+        toggles: Some(vec![1, 2, 3, 4]),
+        toggles_capture_source: Some(1),
+        css_debug_menu: Some(vec![10, 20]),
+        css_debug_menu_capture_source: Some(1),
+        mode_globals: Some(vec![7, 8, 9]),
+        mode_globals_capture_source: Some(1),
+        malformed_kinds: Vec::new(),
+    });
+    serializable.countdown_frames =
+        vec![make_frame(-2, &[0, 1], true), make_frame(-1, &[0, 1], true)];
+
+    // Generate enough high-entropy frames so the compressed payload is > 64 KiB.
+    serializable.frames.clear();
+    let mut state: u32 = 0x1234_5678;
+    for f in 0..4000 {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let mut frame = make_frame(f, &[0, 1], true);
+        let p0 = frame.ports[0].as_mut().unwrap();
+        p0.input.buttons = (state >> 16) as u16;
+        p0.input.stick_x = (state & 0x7f) as i8;
+        p0.input.stick_y = ((state >> 8) & 0x7f) as i8;
+        if let Some(st) = p0.state.as_mut() {
+            st.position_x = f as f32 * 0.25 + (state & 0xff) as f32;
+            st.position_y = -(((state >> 12) & 0xff) as f32);
+            st.damage_percent = state % 300;
+            st.action_state_id = (state % 250) as u16;
+        }
+        serializable.frames.push(frame);
+    }
+    serializable.match_end.final_frame = 3999;
+
+    let encoded = serialize_replay(&serializable).unwrap();
+    assert!(
+        encoded.len() > 32 * 1024,
+        "expected large compressed replay for early-stop test, got {} bytes",
+        encoded.len()
+    );
+
+    let full = parse_replay(&encoded).unwrap();
+
+    // 1. parse_header_from_reader reads only the exact 152-byte v7 header.
+    let mut header_reader = CountingReader::new(encoded.as_slice());
+    let header = parse_header_from_reader(&mut header_reader).unwrap();
+    assert_eq!(header, full.header);
+    assert_eq!(header_reader.bytes_read, V7_HEADER_SIZE);
+
+    // 2. parse_match_metadata_from_reader stops before Frame 0 and reads far less than the whole file.
+    let mut meta_reader = CountingReader::new(encoded.as_slice());
+    let meta = parse_match_metadata_from_reader(&mut meta_reader).unwrap();
+    assert!(
+        meta_reader.bytes_read < encoded.len() / 2,
+        "expected metadata reader to stop early, read {} of {} bytes",
+        meta_reader.bytes_read,
+        encoded.len()
+    );
+
+    assert_eq!(meta.header, full.header);
+    assert_eq!(meta.match_start, full.match_start);
+    assert_eq!(meta.session_settings, full.session_settings);
+    assert_eq!(meta.cheat_codes, full.cheat_codes);
+    assert_eq!(meta.has_cheat_code_data, full.has_cheat_code_data);
+    assert_eq!(meta.save_data, full.save_data);
+    assert_eq!(meta.has_save_data, full.has_save_data);
+    assert_eq!(
+        meta.malformed_save_data_kinds,
+        full.malformed_save_data_kinds
+    );
+    assert_eq!(meta.match_settings, full.match_settings);
+    assert_eq!(meta.remix_settings, full.remix_settings);
+    assert_eq!(meta.has_remix_settings, full.has_remix_settings);
+    assert_eq!(meta.has_pause_data, full.has_pause_data);
+    assert_eq!(meta.has_item_holder_data, full.has_item_holder_data);
+
+    // 3. Slice-based parse_match_metadata matches reader-based result.
+    assert_eq!(parse_match_metadata(&encoded).unwrap(), meta);
+
+    // 4. parse_replay_from_reader matches parse_replay.
+    let from_reader = parse_replay_from_reader(encoded.as_slice()).unwrap();
+    assert_eq!(from_reader, full);
+
+    // 5. Also verify v6 header (136 bytes) and core-only replay.
+    let mut core = make_core_only_replay();
+    core.file_id = None;
+    let core_bytes = serialize_replay(&core).unwrap();
+    let mut core_hdr_reader = CountingReader::new(core_bytes.as_slice());
+    let core_hdr = parse_header_from_reader(&mut core_hdr_reader).unwrap();
+    assert_eq!(core_hdr.version, 6);
+    assert_eq!(core_hdr_reader.bytes_read, HEADER_SIZE);
+    let core_meta = parse_match_metadata_from_reader(core_bytes.as_slice()).unwrap();
+    assert_eq!(core_meta.match_start, core.match_start);
+    assert!(core_meta.match_settings.is_none());
+}
+
+#[test]
+fn reader_parsers_reject_truncated_and_malformed_inputs() {
+    use rmgr::{
+        parse_header_from_reader, parse_match_metadata_from_reader, parse_replay_from_reader,
+    };
+
+    assert!(matches!(
+        parse_header_from_reader(&b"RM"[..]),
+        Err(ReplayError::Truncated(_))
+    ));
+    assert!(matches!(
+        parse_header_from_reader(&b"NOPE\x07"[..]),
+        Err(ReplayError::BadMagic(_))
+    ));
+    assert!(matches!(
+        parse_header_from_reader(&b"RMGR\x04"[..]),
+        Err(ReplayError::UnsupportedVersion(4))
+    ));
+    let mut short_v7 = vec![0u8; 40];
+    short_v7[..4].copy_from_slice(MAGIC);
+    short_v7[4] = 7;
+    assert!(matches!(
+        parse_header_from_reader(short_v7.as_slice()),
+        Err(ReplayError::Truncated(_))
+    ));
+
+    // Truncated compressed body rejected by parse_replay_from_reader
+    let full_bytes = serialize_replay(&make_core_only_replay()).unwrap();
+    let truncated_body = &full_bytes[..full_bytes.len() - 4];
+    assert!(matches!(
+        parse_replay_from_reader(truncated_body),
+        Err(ReplayError::Truncated(_))
+    ));
+
+    // Empty event stream rejected by parse_match_metadata_from_reader
+    let empty_stream_file = build_raw_v6_file(&[], "", Some(0), Some("Core"), Some("RMG-K"));
+    assert!(matches!(
+        parse_match_metadata_from_reader(empty_stream_file.as_slice()),
+        Err(ReplayError::EmptyEventStream)
+    ));
+}

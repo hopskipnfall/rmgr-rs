@@ -14,13 +14,17 @@ replay file format — per-match recordings of N64 controller inputs and, for th
 - `#![forbid(unsafe_code)]` with minimal dependencies (`flate2`, `thiserror`,
   `getrandom`, and optional `serde` via `features = ["serde"]`).
 - **Format versions 5, 6, and 7 (read) / 6 and 7 (write)**:
-  - `parse_header` reads the 108/136/152-byte header without decompressing the
-    event stream.
-  - `parse_replay` validates bounds safely, inflates the zlib event stream with
-    exact length verification, skips unknown events and future trailing fields
-    via `EventPayloads`, reassembles `SaveData` and `RemixSettings` chunk runs,
-    and separates negative countdown frames and pause spans from ongoing
-    frames (`frame >= 0`).
+  - `parse_header` / `parse_header_from_reader` read only the 108/136/152-byte
+    header without decompressing the event stream.
+  - `parse_match_metadata` / `parse_match_metadata_from_reader` stream-inflate
+    only the match preamble (`MatchStart`, `SessionSettings`, `MatchSettings`,
+    `SaveData`, `RemixSettings`, initial `CheatCode`s) and stop before the
+    first frame event for fast directory indexing.
+  - `parse_replay` / `parse_replay_from_reader` validate bounds safely, inflate
+    the zlib event stream with exact length verification, skip unknown events
+    and future trailing fields via `EventPayloads`, reassemble `SaveData` and
+    `RemixSettings` chunk runs, and separate negative countdown frames and
+    pause spans from ongoing frames (`frame >= 0`).
   - `serialize_replay` writes container v7 (152-byte header with `file_id`) or
     v6 (136-byte header when `file_id` is `None`), infers/validates `smash64`
     `family_version` (`3..=7`), truncates fixed-width UTF-8 strings on character

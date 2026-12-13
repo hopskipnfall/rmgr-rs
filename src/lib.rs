@@ -60,7 +60,10 @@ pub use crate::error::ReplayError;
 pub use crate::file_id::{format_file_id, generate_file_id, parse_file_id, FileId, FILE_ID_WIDTH};
 pub use crate::input::{derive_processed_input, input_kind, ControllerInput, InputKind};
 pub use crate::lookups::*;
-pub use crate::parse::{parse_header, parse_replay};
+pub use crate::parse::{
+    parse_header, parse_header_from_reader, parse_match_metadata, parse_match_metadata_from_reader,
+    parse_replay, parse_replay_from_reader,
+};
 pub use crate::query::{
     get_all_frames, get_frame, get_pause_after_frame, get_pause_frames, get_port_color,
     get_port_timeline, get_save_data, get_seated_ports, is_item_held, PortFrame,

@@ -507,6 +507,29 @@ pub struct ReplayHeader {
     pub compressed_length: u32,
 }
 
+/// Header and match preamble parsed before the first frame event.
+///
+/// Returned by [`crate::parse::parse_match_metadata`] and
+/// [`crate::parse::parse_match_metadata_from_reader`], which stop decompressing as
+/// soon as frame events begin so large replay directories can be indexed quickly.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MatchMetadata {
+    pub header: ReplayHeader,
+    pub match_start: MatchStart,
+    pub session_settings: Option<SessionSettings>,
+    pub cheat_codes: Vec<CheatCode>,
+    pub has_cheat_code_data: bool,
+    pub save_data: Vec<SaveDataGroup>,
+    pub has_save_data: bool,
+    pub malformed_save_data_kinds: Vec<u8>,
+    pub match_settings: Option<MatchSettings>,
+    pub remix_settings: Option<RemixSettingsData>,
+    pub has_remix_settings: bool,
+    pub has_pause_data: bool,
+    pub has_item_holder_data: bool,
+}
+
 /// A fully parsed `.rmgr` replay file.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
