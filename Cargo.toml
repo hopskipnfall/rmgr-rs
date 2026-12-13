@@ -1,0 +1,26 @@
+[package]
+name = "rmgr"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/hopskipnfall/rmgr-rs"
+description = "Reader and writer for RMG-K's .rmgr replay file format (container v5-v7, smash64 family v1-v7)"
+readme = "README.md"
+keywords = ["rmgr", "rmg-k", "smash64", "smash-remix", "replay"]
+categories = ["encoding", "parser-implementations", "games"]
+
+[features]
+default = []
+serde = ["dep:serde"]
+
+[dependencies]
+flate2 = "1"
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"], optional = true }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"
+
+[package.metadata.docs.rs]
+all-features = true

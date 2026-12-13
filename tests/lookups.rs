@@ -1,0 +1,362 @@
+use rmgr::lookups::{
+    get_action_state_name, get_character_action_state_names, get_character_family,
+    get_character_group, get_character_name, get_game_definitions, get_item_kind_name,
+    get_recognized_rom_by_good_name, get_recognized_rom_by_md5, get_remix_setting_value_name,
+    get_stage_name, is_attack_state, is_captain_falcon_character, is_capture_state,
+    is_crouch_state, is_damage_state, is_dead_or_respawning_state, is_dead_state,
+    is_donkey_kong_character, is_down_bound_state, is_down_state, is_electric_hit_state,
+    is_fox_character, is_get_up_attack_state, is_grab_state, is_heavy_landing_state,
+    is_jigglypuff_character, is_jp_original_12, is_jump_squat_state, is_jump_state,
+    is_kirby_character, is_landing_state, is_ledge_grab_state, is_ledge_state, is_link_character,
+    is_luigi_character, is_mario_character, is_na_original_12, is_ness_character,
+    is_pikachu_character, is_prone_state, is_respawn_state, is_roll_forward_state, is_roll_state,
+    is_samus_character, is_shield_break_state, is_shield_state, is_shield_stun_state,
+    is_tech_roll_state, is_tech_state, is_tumble_state, is_yoshi_character, team_color_for_team,
+    ActionStateId, CharacterFamily, CharacterGroup, CharacterId, GoodName, ITKind, ItemLinkId,
+    Language, StageId, WPKind, ACTION_STATE_NAMES, ACTION_STATE_NAMES_JA, CHARACTER_NAMES,
+    CHARACTER_NAMES_JA, IT_KIND_NAMES, JP_ORIGINAL_12_IDS, NA_ORIGINAL_12_IDS, RECOGNIZED_ROMS,
+    STAGE_NAMES, STAGE_NAMES_JA, TEAM_COLOR_NAMES, TEAM_NAMES, WP_KIND_NAMES,
+};
+
+fn assert_strictly_sorted<K: Ord + std::fmt::Debug>(pairs: &[(K, &str)], name: &str) {
+    for win in pairs.windows(2) {
+        assert!(
+            win[0].0 < win[1].0,
+            "{name} is not strictly sorted: {:?} >= {:?}",
+            win[0].0,
+            win[1].0
+        );
+    }
+}
+
+#[test]
+fn all_binary_searched_lookup_tables_are_strictly_sorted() {
+    assert_strictly_sorted(CHARACTER_NAMES, "CHARACTER_NAMES");
+    assert_strictly_sorted(CHARACTER_NAMES_JA, "CHARACTER_NAMES_JA");
+    assert_strictly_sorted(STAGE_NAMES, "STAGE_NAMES");
+    assert_strictly_sorted(STAGE_NAMES_JA, "STAGE_NAMES_JA");
+    assert_strictly_sorted(ACTION_STATE_NAMES, "ACTION_STATE_NAMES");
+    assert_strictly_sorted(ACTION_STATE_NAMES_JA, "ACTION_STATE_NAMES_JA");
+    assert_strictly_sorted(WP_KIND_NAMES, "WP_KIND_NAMES");
+    assert_strictly_sorted(IT_KIND_NAMES, "IT_KIND_NAMES");
+
+    for &cid in &NA_ORIGINAL_12_IDS {
+        let table = get_character_action_state_names(cid).unwrap();
+        assert_strictly_sorted(table, &format!("character_action_states({cid:#x})"));
+    }
+}
+
+#[test]
+fn character_lookups_and_predicates() {
+    assert_eq!(
+        get_character_name(CharacterId::MARIO, Language::En),
+        "Mario"
+    );
+    assert_eq!(
+        get_character_name(CharacterId::MARIO, Language::Ja),
+        "マリオ"
+    );
+    assert_eq!(
+        get_character_name(CharacterId::JIGGLYPUFF, Language::En),
+        "Jigglypuff"
+    );
+    assert_eq!(
+        get_character_name(CharacterId::JIGGLYPUFF, Language::Ja),
+        "プリン"
+    );
+    assert_eq!(
+        get_character_name(CharacterId::FALCO, Language::En),
+        "Falco"
+    );
+    assert_eq!(
+        get_character_name(CharacterId::FALCO, Language::Ja),
+        "ファルコ"
+    );
+    assert_eq!(get_character_name(0x99, Language::En), "Character 0x99");
+    assert_eq!(get_character_name(0x99, Language::Ja), "キャラクター 0x99");
+
+    assert!(is_mario_character(CharacterId::MARIO));
+    assert!(is_mario_character(CharacterId::POLYGON_MARIO));
+    assert!(is_mario_character(CharacterId::MARIO_JP));
+    assert!(!is_mario_character(CharacterId::LUIGI));
+
+    assert!(is_luigi_character(CharacterId::LUIGI_JP));
+    assert!(is_fox_character(CharacterId::POLYGON_FOX));
+    assert!(is_donkey_kong_character(CharacterId::DK_JP));
+    assert!(is_samus_character(CharacterId::SAMUS_EU));
+    assert!(is_link_character(CharacterId::LINK_EU));
+    assert!(is_yoshi_character(CharacterId::YOSHI_JP));
+    assert!(is_captain_falcon_character(CharacterId::FALCON_JP));
+    assert!(is_kirby_character(CharacterId::POLYGON_KIRBY));
+    assert!(is_pikachu_character(CharacterId::PIKACHU_EU));
+    assert!(is_jigglypuff_character(CharacterId::JIGGLYPUFF_EU));
+    assert!(is_ness_character(CharacterId::NESS_JP));
+
+    for &id in &NA_ORIGINAL_12_IDS {
+        assert!(is_na_original_12(id));
+        assert!(!is_jp_original_12(id));
+        assert_eq!(get_character_group(id), CharacterGroup::Na);
+    }
+    for &id in &JP_ORIGINAL_12_IDS {
+        assert!(!is_na_original_12(id));
+        assert!(is_jp_original_12(id));
+        assert_eq!(get_character_group(id), CharacterGroup::Jp);
+    }
+    assert_eq!(
+        get_character_group(CharacterId::FALCO),
+        CharacterGroup::Remix
+    );
+    assert_eq!(
+        get_character_group(CharacterId::GIANT_DK),
+        CharacterGroup::Remix
+    );
+}
+
+#[test]
+fn stage_and_recognized_rom_lookups() {
+    assert_eq!(
+        get_stage_name(StageId::DREAM_LAND, Language::En, None),
+        "Dream Land"
+    );
+    assert_eq!(
+        get_stage_name(StageId::DREAM_LAND, Language::Ja, None),
+        "プププランド"
+    );
+    assert_eq!(get_stage_name(0xfe, Language::En, None), "Stage 0xfe");
+    assert_eq!(get_stage_name(0xfe, Language::Ja, None), "ステージ 0xfe");
+
+    // 19XXTE stage 0x0E override
+    assert_eq!(
+        get_stage_name(0x0e, Language::En, Some(GoodName::TE_19XX_1_6)),
+        "Battlefield"
+    );
+    assert_eq!(
+        get_stage_name(0x0e, Language::Ja, Some(GoodName::TE_19XXJ_1_1)),
+        "戦場"
+    );
+    assert_eq!(
+        get_stage_name(0x0e, Language::En, Some(GoodName::SUPER_SMASH_BROS_U)),
+        "Duel Zone"
+    );
+
+    let defs = get_game_definitions(Some(GoodName::TE_19XX_1_6));
+    assert!(defs.uses_19xxte_stage_names());
+    assert_eq!(defs.get_stage_name(0x0e, Language::En), "Battlefield");
+    assert_eq!(defs.get_stage_name(0x0e, Language::Ja), "戦場");
+
+    assert_eq!(RECOGNIZED_ROMS.len(), 4);
+    assert_eq!(
+        get_recognized_rom_by_md5(" F7C52568A31AADF26E14DC2B6416B2ED ")
+            .unwrap()
+            .good_name,
+        GoodName::SUPER_SMASH_BROS_U
+    );
+    assert_eq!(
+        get_recognized_rom_by_md5("2b2d6b295106c54216b7fc7a2f14346e")
+            .unwrap()
+            .good_name,
+        GoodName::SMASH_REMIX_2_0_1
+    );
+    assert!(get_recognized_rom_by_md5("00000000000000000000000000000000").is_none());
+    assert_eq!(
+        get_recognized_rom_by_good_name(GoodName::TE_19XX_1_6)
+            .unwrap()
+            .description,
+        "19XXTE 1.6 (NA)"
+    );
+    assert!(get_recognized_rom_by_good_name(GoodName::TE_19XXJ_1_1).is_none());
+}
+
+#[test]
+fn action_state_lookups_and_character_specific_states() {
+    assert_eq!(
+        get_action_state_name(ActionStateId::IDLE, Language::En, None),
+        "Idle"
+    );
+    assert_eq!(
+        get_action_state_name(ActionStateId::IDLE, Language::Ja, None),
+        "待機"
+    );
+    assert_eq!(
+        get_action_state_name(ActionStateId::DOWN_WAIT_D, Language::En, None),
+        "DownWaitD (Missed Tech)"
+    );
+    assert_eq!(
+        get_action_state_name(ActionStateId::CAPTURE_EGG, Language::Ja, None),
+        "タマゴ"
+    );
+    for id in ActionStateId::FTILT_1..=ActionStateId::FTILT_5 {
+        assert_eq!(get_action_state_name(id, Language::En, None), "FTilt");
+        assert_eq!(get_action_state_name(id, Language::Ja, None), "横強");
+    }
+    for id in ActionStateId::FSMASH_1..=ActionStateId::FSMASH_5 {
+        assert_eq!(get_action_state_name(id, Language::En, None), "FSmash");
+        assert_eq!(get_action_state_name(id, Language::Ja, None), "横スマ");
+    }
+
+    // Character-specific >= 0x0DC
+    assert_eq!(
+        get_action_state_name(0x0dc, Language::En, Some(CharacterId::MARIO)),
+        "Attack13"
+    );
+    assert_eq!(
+        get_action_state_name(0x0e1, Language::En, Some(CharacterId::LUIGI)),
+        "SpecialHi"
+    );
+    assert_eq!(
+        get_action_state_name(0x0df, Language::En, Some(CharacterId::MARIO_JP)),
+        "SpecialN"
+    );
+    assert_eq!(
+        get_action_state_name(0x0f5, Language::En, Some(CharacterId::FOX)),
+        "SpecialAirLwTurn"
+    );
+    assert_eq!(
+        get_action_state_name(0x0f9, Language::En, Some(CharacterId::DONKEY_KONG)),
+        "HeavyThrowB4"
+    );
+    assert_eq!(
+        get_action_state_name(0x0e3, Language::En, Some(CharacterId::SAMUS_EU)),
+        "SpecialHi"
+    );
+    assert_eq!(
+        get_action_state_name(0x0e5, Language::En, Some(CharacterId::LINK)),
+        "SpecialN"
+    );
+    assert_eq!(
+        get_action_state_name(0x0de, Language::En, Some(CharacterId::YOSHI)),
+        "SpecialHi"
+    );
+    assert_eq!(
+        get_action_state_name(0x0ee, Language::En, Some(CharacterId::CAPTAIN_FALCON)),
+        "SpecialAirHi"
+    );
+    assert_eq!(
+        get_action_state_name(0x0e9, Language::En, Some(CharacterId::PIKACHU)),
+        "SpecialHi"
+    );
+    assert_eq!(
+        get_action_state_name(0x0eb, Language::En, Some(CharacterId::JIGGLYPUFF)),
+        "SpecialAirLw"
+    );
+    assert_eq!(
+        get_action_state_name(0x0f4, Language::En, Some(CharacterId::NESS)),
+        "SpecialAirLwEnd"
+    );
+    assert_eq!(
+        get_action_state_name(0x12e, Language::En, Some(CharacterId::KIRBY)),
+        "CopyYoshiSpecialAirNRelease"
+    );
+    assert_eq!(
+        get_action_state_name(0x0dc, Language::En, Some(CharacterId::BOWSER)),
+        "Special 0xdc"
+    );
+    assert_eq!(
+        get_action_state_name(0x0dc, Language::Ja, None),
+        "必殺技 0xdc"
+    );
+
+    assert_eq!(
+        get_character_family(CharacterId::POLYGON_MARIO),
+        Some(CharacterFamily::Mario)
+    );
+    assert_eq!(get_character_family(CharacterId::DR_MARIO), None);
+    assert_eq!(get_character_family(CharacterId::GIANT_DK), None);
+}
+
+#[test]
+fn action_state_predicates_match_spec() {
+    for id in 0x000..=0x004 {
+        assert!(is_dead_state(id));
+        assert!(!is_respawn_state(id));
+        assert!(is_dead_or_respawning_state(id));
+    }
+    for id in [0x005, 0x007, 0x008, 0x009] {
+        assert!(is_respawn_state(id));
+        assert!(is_dead_or_respawning_state(id));
+    }
+    assert!(!is_dead_or_respawning_state(0x006));
+
+    assert!(is_crouch_state(ActionStateId::CROUCH_IDLE));
+    assert!(is_jump_squat_state(ActionStateId::JUMP_SQUAT));
+    assert!(is_jump_squat_state(ActionStateId::SHIELD_JUMP_SQUAT));
+
+    for id in 0x0df..=0x0e3 {
+        assert!(!is_jump_state(id, None));
+        assert!(is_jump_state(id, Some(CharacterId::KIRBY)));
+        assert!(is_jump_state(id, Some(CharacterId::JIGGLYPUFF_EU)));
+        assert!(!is_jump_state(id, Some(CharacterId::MARIO)));
+
+        assert!(!is_attack_state(id, Some(CharacterId::KIRBY)));
+        assert!(!is_attack_state(id, Some(CharacterId::JIGGLYPUFF)));
+    }
+    assert!(!is_attack_state(0x0dd, Some(CharacterId::MARIO))); // AppearR
+    assert!(is_attack_state(0x0df, Some(CharacterId::MARIO))); // SpecialN
+    assert!(is_attack_state(ActionStateId::GRAB, None));
+    assert!(!is_attack_state(ActionStateId::THROW_F, None));
+    assert!(!is_attack_state(ActionStateId::LANDING_AIR_N, None));
+
+    assert!(is_landing_state(ActionStateId::LANDING_LIGHT));
+    assert!(!is_heavy_landing_state(ActionStateId::LANDING_LIGHT));
+    assert!(is_heavy_landing_state(ActionStateId::LANDING_AIR_X));
+    assert!(is_damage_state(ActionStateId::DAMAGE_ELEC_1));
+    assert!(is_electric_hit_state(ActionStateId::DAMAGE_ELEC_2));
+    assert!(is_tumble_state(ActionStateId::TUMBLE));
+    assert!(is_down_bound_state(ActionStateId::WALL_BOUNCE));
+    assert!(is_prone_state(ActionStateId::DOWN_WAIT_U));
+    assert!(is_down_state(ActionStateId::DOWN_STAND_D));
+    assert!(!is_down_state(ActionStateId::TECH));
+    assert!(is_tech_roll_state(ActionStateId::TECH_F));
+    assert!(is_tech_state(ActionStateId::TECH));
+    assert!(is_get_up_attack_state(ActionStateId::DOWN_ATTACK_D));
+    assert!(is_roll_state(ActionStateId::CLIFF_ESCAPE_QUICK));
+    assert!(is_roll_forward_state(ActionStateId::DOWN_FORWARD_U));
+    assert!(!is_roll_forward_state(ActionStateId::ROLL_B));
+    assert!(is_ledge_grab_state(ActionStateId::CLIFF_CATCH));
+    assert!(is_capture_state(ActionStateId::CAPTURE_EGG));
+    assert!(is_shield_state(ActionStateId::SHIELD));
+    assert!(is_shield_stun_state(ActionStateId::SHIELD_STUN));
+    assert!(is_shield_break_state(ActionStateId::FURA_FURA));
+    assert!(is_grab_state(ActionStateId::GRAB_WAIT));
+    assert!(is_ledge_state(ActionStateId::CLIFF_CLIMB_SLOW_3));
+}
+
+#[test]
+fn item_team_and_remix_setting_lookups() {
+    assert_eq!(get_item_kind_name(ItemLinkId::ITEM, ITKind::BOMB), "Bomb");
+    assert_eq!(
+        get_item_kind_name(ItemLinkId::ITEM, ITKind::BOWSER_BOMB),
+        "BowserBomb"
+    );
+    assert_eq!(
+        get_item_kind_name(ItemLinkId::WEAPON, WPKind::BOOMERANG),
+        "Boomerang"
+    );
+    assert_eq!(get_item_kind_name(ItemLinkId::WEAPON, 0x99), "Weapon 0x99");
+    assert_eq!(get_item_kind_name(ItemLinkId::ITEM, 0x99), "Item 0x99");
+    assert_eq!(get_item_kind_name(9, 1), "Unknown (linkId 0x9, kind 0x1)");
+
+    assert_eq!(team_color_for_team(0), Some(0));
+    assert_eq!(team_color_for_team(1), Some(1));
+    assert_eq!(team_color_for_team(2), Some(3));
+    assert_eq!(team_color_for_team(3), Some(2));
+    assert_eq!(team_color_for_team(4), None);
+    for (team, &team_name) in TEAM_NAMES.iter().enumerate() {
+        let color = team_color_for_team(team as u8).unwrap();
+        assert_eq!(TEAM_COLOR_NAMES[usize::from(color)], team_name);
+    }
+
+    assert_eq!(get_remix_setting_value_name("hitlag", 2), "Melee");
+    assert_eq!(get_remix_setting_value_name("z_cancel", 3), "Auto");
+    assert_eq!(get_remix_setting_value_name("zCancel", 3), "Auto");
+    assert_eq!(get_remix_setting_value_name("game_speed", 6), "3.0x");
+    assert_eq!(
+        get_remix_setting_value_name("hazard_mode", 1),
+        "Hazards Off"
+    );
+    assert_eq!(get_remix_setting_value_name("hitstun", 9), "hitstun 9");
+    assert_eq!(
+        get_remix_setting_value_name("unknown_field", 0),
+        "unknown_field 0"
+    );
+}
