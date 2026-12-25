@@ -108,21 +108,21 @@ cargo run --example inspect_replay -- path/to/match.rmgr
 for fast corpus scanning with `parse_match_metadata`) classifies whether a
 replay can be loaded back into an emulator for exact playback:
 
-- `ReplayabilityStatus::Replayable` — matches a configuration extrapolated from
-  `fv5` re-simulation results in the `rmgr-resim` headless harness driving
-  `libmupen64plus` (no `fv6` or `fv7` `.rmgr` re-simulation has been logged
-  yet, and RMG-K itself does not yet implement `.rmgr` playback): a real RMG-K
-  recorder version string on vanilla NTSC-J/NTSC-U (2P Stock) or Smash Remix
-  2.0.1 (2P Timed Stock), `family_version` 6–7 raw inputs with pause/countdown
-  support and non-empty countdown frames, verified pre-init `scene_seed`,
-  deterministic `SessionSettings` (`randomize_interrupt == false`),
+- `ReplayabilityStatus::Replayable` — matches a configuration tested end-to-end
+  on `family_version` 7 files written by RMG-K's recorder on vanilla J, vanilla
+  NA, and Smash Remix 2.0.1 in the headless `rmgr-resim` (`libmupen64plus`)
+  harness: a real RMG-K recorder version string on vanilla J/NA (2P Stock) or
+  Smash Remix 2.0.1 (2P Timed Stock), `family_version` 6–7 raw inputs with
+  pause/countdown support and non-empty countdown frames, verified pre-init
+  `scene_seed`, deterministic `SessionSettings` (`randomize_interrupt == false`),
   self-contained save memory (not `SaveSource::EMULATOR_STATE`), default 100%
   `damage_ratio`, standard VS stage, complete scene-switch `RemixSettings` on
   Remix, and — when `report.complete` is `true` — contiguous
   frame/countdown/pause inputs (with pauses initiated only by seated human
-  ports). Note that the current RMG-K recorder only stores cheats active at
-  match start (`frame == 0`), so mid-match cheat toggles are not captured in its
-  files, and frame-0 cheat playback itself has not been verified end-to-end.
+  ports). Still extrapolated or untested: `family_version` 6, frame-0 cheats
+  (the current RMG-K recorder only logs match-start `frame == 0` cheats),
+  standard stages outside the test runs, and vanilla recordings made on another
+  platform. RMG-K itself does not yet implement `.rmgr` playback.
 - `ReplayabilityStatus::Unsupported` — known not to replay accurately (non-`smash64`
   family, missing `MatchSettings`/`SessionSettings`, missing or invalid
   `scene_seed`, malformed `SaveData`, missing/malformed/fallback `RemixSettings`,

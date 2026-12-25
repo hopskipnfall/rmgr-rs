@@ -1,12 +1,14 @@
 //! Three-tier in-emulator replayability heuristic for `.rmgr` replays.
 //!
 //! Classifies a parsed [`Replay`] (or [`MatchMetadata`]) as:
-//! - [`ReplayabilityStatus::Replayable`]: matches a configuration extrapolated
-//!   from `fv5` re-simulation results in the `rmgr-resim` headless harness
-//!   driving `libmupen64plus` (no `fv6` or `fv7` `.rmgr` re-simulation has been
-//!   logged yet, and RMG-K itself does not yet implement `.rmgr` playback; the
-//!   current recorder only records match-start `frame == 0` cheats, and
-//!   frame-0 cheat playback itself has not been verified end-to-end).
+//! - [`ReplayabilityStatus::Replayable`]: matches a configuration tested
+//!   end-to-end on `family_version` 7 files written by RMG-K's recorder on
+//!   vanilla J, vanilla NA, and Smash Remix 2.0.1 in the headless `rmgr-resim`
+//!   (`libmupen64plus`) harness. Still extrapolated or untested:
+//!   `family_version` 6, frame-0 cheats (the current recorder only logs
+//!   match-start `frame == 0` cheats), standard stages outside the test runs,
+//!   and vanilla recordings made on another platform. RMG-K itself does not
+//!   yet implement `.rmgr` playback.
 //! - [`ReplayabilityStatus::Unsupported`]: known not to replay accurately
 //!   (missing required data or known unreplayable mode/configuration).
 //! - [`ReplayabilityStatus::Unknown`]: not proven broken, but outside the
@@ -38,7 +40,8 @@ use crate::types::{
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ReplayabilityStatus {
-    /// Matches a configuration extrapolated from `fv5` re-simulation results in `rmgr-resim`.
+    /// Matches a configuration tested end-to-end on `fv7` RMG-K recordings in `rmgr-resim`
+    /// (`fv6`, frame-0 cheats, untested standard stages, and cross-platform vanilla files remain extrapolated).
     Replayable,
     /// Known not to replay accurately.
     Unsupported,
