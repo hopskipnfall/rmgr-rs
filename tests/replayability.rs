@@ -1,11 +1,11 @@
 use rmgr::{
-    assess_emulator_replayability, assess_metadata_replayability, parse_replay, CharacterId,
-    CheatCode, Frame, FramePortData, GameEndReason, GoodName, HandicapMode, InputFrame, MatchEnd,
-    MatchMetadata, MatchResult, MatchSettings, MatchStart, PauseFrame, PauseSpan, PausedFrame,
-    RemixModeGlobalIndex, RemixSettingsCaptureSource, RemixSettingsData, RemixSettingsKind, Replay,
-    ReplayHeader, ReplayabilityReasonCode, ReplayabilityReasonTier, ReplayabilityStatus,
-    SaveDataGroup, SaveDataKind, SaveSource, SessionSettings, SlotType, StageId,
-    BACKUP_ERROR_HALF_STICK_RANGE, FORMAT_VERSION, REMIX_2_0_1_SRAM_REVISION,
+    assess_emulator_replayability, assess_metadata_replayability, parse_replay, serialize_replay,
+    CharacterId, CheatCode, Frame, FramePortData, GameEndReason, GoodName, HandicapMode,
+    InputFrame, MatchEnd, MatchMetadata, MatchResult, MatchSettings, MatchStart, PauseFrame,
+    PauseSpan, PausedFrame, RemixModeGlobalIndex, RemixSettingsCaptureSource, RemixSettingsData,
+    RemixSettingsKind, Replay, ReplayHeader, ReplayabilityReasonCode, ReplayabilityReasonTier,
+    ReplayabilityStatus, SaveDataGroup, SaveDataKind, SaveSource, SessionSettings, SlotType,
+    StageId, BACKUP_ERROR_HALF_STICK_RANGE, FORMAT_VERSION, REMIX_2_0_1_SRAM_REVISION,
     REMIX_2_0_1_TOGGLE_COUNT, REMIX_2_0_1_TOGGLE_INDEX, SMASH_64_FAMILY, SMASH_64_FAMILY_VERSION,
 };
 
@@ -818,6 +818,12 @@ fn shared_recorder_fixtures_match_rmgr_ts() {
                 ReplayabilityReasonCode::ExternalSaveDependency,
             ],
         ),
+        (
+            "synthetic-v7-replayable.rmgr",
+            include_bytes!("fixtures/synthetic-v7-replayable.rmgr"),
+            ReplayabilityStatus::Replayable,
+            &[],
+        ),
     ];
 
     for &(name, bytes, expected_status, expected_codes) in cases {
@@ -827,4 +833,27 @@ fn shared_recorder_fixtures_match_rmgr_ts() {
         assert!(report.complete, "{name}");
         assert_eq!(codes(&report), expected_codes, "{name}");
     }
+}
+
+#[test]
+fn leading_bom_in_rsp_plugin_survives_parse_and_returns_unknown() {
+    let parsed = parse_replay(include_bytes!("fixtures/synthetic-v7-replayable.rmgr")).unwrap();
+    let mut editable = parsed.to_serializable();
+    editable.session_settings.as_mut().unwrap().rsp_plugin =
+        Some("\u{FEFF}mupen64plus-rsp-hle".into());
+    let bom_bytes = serialize_replay(&editable).unwrap();
+    let reparsed = parse_replay(&bom_bytes).unwrap();
+    assert_eq!(
+        reparsed
+            .session_settings
+            .as_ref()
+            .and_then(|s| s.rsp_plugin.as_deref()),
+        Some("\u{FEFF}mupen64plus-rsp-hle")
+    );
+    let report = assess_emulator_replayability(&reparsed);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::NonMupenRspPlugin]
+    );
 }

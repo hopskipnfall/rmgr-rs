@@ -1,17 +1,17 @@
 //! Three-tier in-emulator replayability heuristic for `.rmgr` replays.
 //!
 //! Classifies a parsed [`Replay`] (or [`MatchMetadata`]) as:
-//! - [`ReplayabilityStatus::Replayable`]: matches an exact configuration
-//!   empirically verified in the `rmgr-resim` headless harness driving
-//!   `libmupen64plus` (note: RMG-K itself does not yet implement `.rmgr`
-//!   playback; the current recorder only records match-start `frame == 0`
-//!   cheats, and frame-0 cheat playback itself has not been verified
-//!   end-to-end).
+//! - [`ReplayabilityStatus::Replayable`]: matches a configuration extrapolated
+//!   from `fv5` re-simulation results in the `rmgr-resim` headless harness
+//!   driving `libmupen64plus` (no `fv6` or `fv7` `.rmgr` re-simulation has been
+//!   logged yet, and RMG-K itself does not yet implement `.rmgr` playback; the
+//!   current recorder only records match-start `frame == 0` cheats, and
+//!   frame-0 cheat playback itself has not been verified end-to-end).
 //! - [`ReplayabilityStatus::Unsupported`]: known not to replay accurately
 //!   (missing required data or known unreplayable mode/configuration).
 //! - [`ReplayabilityStatus::Unknown`]: not proven broken, but outside the
-//!   empirically verified envelope or carrying uncertain provenance (for
-//!   example another emulator, `rmgr-resim` converter output, pre-raw-input
+//!   verified envelope or carrying uncertain provenance (for example another
+//!   emulator, `rmgr-resim` converter output, pre-raw-input
 //!   `family_version`s, offline `randomize_interrupt`, unverified
 //!   modes/stages, or an external save dependency).
 
@@ -38,7 +38,7 @@ use crate::types::{
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ReplayabilityStatus {
-    /// Matches a configuration empirically verified in `rmgr-resim`.
+    /// Matches a configuration extrapolated from `fv5` re-simulation results in `rmgr-resim`.
     Replayable,
     /// Known not to replay accurately.
     Unsupported,
