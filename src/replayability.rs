@@ -2,14 +2,18 @@
 //!
 //! Classifies a parsed [`Replay`] (or [`MatchMetadata`]) as:
 //! - [`ReplayabilityStatus::Replayable`]: matches an exact configuration
-//!   empirically verified end-to-end in RMG-K.
+//!   empirically verified in the `rmgr-resim` headless harness driving
+//!   `libmupen64plus` (note: RMG-K itself does not yet implement `.rmgr`
+//!   playback; the current recorder only records match-start `frame == 0`
+//!   cheats, and frame-0 cheat playback itself has not been verified
+//!   end-to-end).
 //! - [`ReplayabilityStatus::Unsupported`]: known not to replay accurately
-//!   (missing required data, non-deterministic settings, or known unreplayable
-//!   mode/configuration).
+//!   (missing required data or known unreplayable mode/configuration).
 //! - [`ReplayabilityStatus::Unknown`]: not proven broken, but outside the
 //!   empirically verified envelope or carrying uncertain provenance (for
-//!   example another emulator, unverified modes/stages, or an external save
-//!   dependency).
+//!   example another emulator, `rmgr-resim` converter output, pre-raw-input
+//!   `family_version`s, offline `randomize_interrupt`, unverified
+//!   modes/stages, or an external save dependency).
 
 use std::collections::HashSet;
 
@@ -28,12 +32,13 @@ use crate::types::{
 };
 
 /// Three-tier classification of whether an `.rmgr` replay can be loaded back
-/// into RMG-K for exact in-emulator replay.
+/// into an emulator for exact playback.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ReplayabilityStatus {
-    /// Matches a configuration empirically verified end-to-end.
+    /// Matches a configuration empirically verified in `rmgr-resim`.
     Replayable,
     /// Known not to replay accurately.
     Unsupported,
@@ -42,6 +47,7 @@ pub enum ReplayabilityStatus {
 }
 
 /// Whether an individual finding blocks replay or leaves it unverified.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -52,23 +58,20 @@ pub enum ReplayabilityReasonTier {
 
 /// Machine-readable reason codes emitted by [`assess_emulator_replayability`]
 /// and [`assess_metadata_replayability`].
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ReplayabilityReasonCode {
     // Unsupported (known not to replay accurately)
     NotSmash64Family,
-    UnrecognizedRom,
     MissingMatchSettings,
     NoSeatedPorts,
     NoFrames,
     MissingSceneSeed,
     InvalidSceneSeed,
     SceneSeedLcgMismatch,
-    NonRawInputs,
-    MissingPauseData,
     MissingSessionSettings,
-    RandomizedInterrupts,
     MalformedSaveData,
     MissingItemToggles,
     MissingTeamAttack,
@@ -82,16 +85,24 @@ pub enum ReplayabilityReasonCode {
 
     // Unknown (not proven broken, but not verified end-to-end)
     NewerFormatVersion,
+    UnrecognizedRom,
+    UnverifiedRomBuild,
     UnverifiedEmulatorClient,
     NonMupenRspPlugin,
-    UnverifiedRomBuild,
+    NonRawInputs,
+    MissingPauseData,
+    MissingCountdownFrames,
+    UnverifiedPausePort,
+    RandomizedInterrupts,
     UncertainSceneSeed,
     UnknownCheatState,
     MidMatchCheatChange,
     ExternalSaveDependency,
+    EmulatorStateSaveSource,
     MidMatchSaveData,
     NonZeroBackupErrorFlags,
     UnverifiedGameType,
+    UnverifiedDamageRatio,
     UnverifiedRemixMode,
     UnverifiedItemsEnabled,
     UnverifiedTeamsEnabled,
@@ -105,6 +116,7 @@ pub enum ReplayabilityReasonCode {
 }
 
 /// One structured finding contributing to a [`ReplayabilityReport`].
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ReplayabilityReason {
@@ -115,23 +127,31 @@ pub struct ReplayabilityReason {
 
 /// Result of [`assess_emulator_replayability`] or [`assess_metadata_replayability`].
 ///
+/// `complete` is `true` for [`assess_emulator_replayability`] (which inspects
+/// the full frame, countdown, and pause stream) and `false` for
+/// [`assess_metadata_replayability`] (which stops before frame `0` and cannot
+/// see stream gaps, missing countdowns, unseated pauses, or non-frame-0
+/// `CheatCode`/`SaveData` events).
+///
 /// `reasons` is empty when `status == ReplayabilityStatus::Replayable`.
 /// Otherwise it lists every triggered finding, ordered with
 /// [`ReplayabilityReasonTier::Unsupported`] reasons before
 /// [`ReplayabilityReasonTier::Unknown`] reasons.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ReplayabilityReport {
     pub status: ReplayabilityStatus,
+    pub complete: bool,
     pub reasons: Vec<ReplayabilityReason>,
 }
 
 const GAME_TYPE_STOCK: u8 = 2;
 const GAME_TYPE_TIMED_STOCK: u8 = 3;
+const DEFAULT_DAMAGE_RATIO: u8 = 100;
 const CSS_DEBUG_MENU_MIN_ELEMENTS: usize = 76;
 const MODE_GLOBALS_MIN_ELEMENTS: usize = 22;
 
-const RMGK_CLIENT_EXACT: &str = "RMG-K";
 const RMGK_CLIENT_PREFIX: &str = "RMG-K ";
 const MUPEN_RSP_PREFIX: &str = "mupen64plus-rsp-";
 
@@ -150,8 +170,34 @@ const fn is_verified_standard_stage(stage_id: u8) -> bool {
     )
 }
 
-fn is_rmgk_client(client_name: &str) -> bool {
-    client_name == RMGK_CLIENT_EXACT || client_name.starts_with(RMGK_CLIENT_PREFIX)
+/// Matches real RMG-K C++ recorder `client_name` strings (`"RMG-K " + CoreGetVersion()`),
+/// such as `"RMG-K v0.9.16"`, `"RMG-K vdev-2503-661f2eaa"`, or `"RMG-K 0.9.16"`,
+/// while rejecting synthetic/converter strings such as `"RMG-K rmgr-resim"`,
+/// `"RMG-K test-fixture"`, `"RMG-K vtest"`, or `"PJ64KVE converter 2"`.
+fn is_rmgk_recorder_client(client_name: &str) -> bool {
+    let Some(rest) = client_name.strip_prefix(RMGK_CLIENT_PREFIX) else {
+        return false;
+    };
+    let bytes = rest.as_bytes();
+    if let Some(&first) = bytes.first() {
+        if first.is_ascii_digit() {
+            return true;
+        }
+        if first == b'v' {
+            if bytes.get(1).is_some_and(u8::is_ascii_digit) {
+                return true;
+            }
+            if let Some(after_vdev) = rest.strip_prefix("vdev") {
+                return after_vdev.is_empty() || after_vdev.starts_with('-');
+            }
+        }
+    }
+    false
+}
+
+/// Trims ASCII whitespace only, matching JS so U+FEFF (BOM) is not stripped.
+fn trim_ascii(value: &str) -> &str {
+    value.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\n'))
 }
 
 fn has_embedded_frame0_save_for_type(save_data: &[SaveDataGroup], save_type: u8) -> bool {
@@ -220,21 +266,24 @@ impl ReasonCollector {
         }
     }
 
-    fn finish(mut self) -> ReplayabilityReport {
+    fn finish(mut self, complete: bool) -> ReplayabilityReport {
         if !self.unsupported.is_empty() {
             self.unsupported.extend(self.unknown);
             ReplayabilityReport {
                 status: ReplayabilityStatus::Unsupported,
+                complete,
                 reasons: self.unsupported,
             }
         } else if !self.unknown.is_empty() {
             ReplayabilityReport {
                 status: ReplayabilityStatus::Unknown,
+                complete,
                 reasons: self.unknown,
             }
         } else {
             ReplayabilityReport {
                 status: ReplayabilityStatus::Replayable,
+                complete,
                 reasons: Vec::new(),
             }
         }
@@ -267,7 +316,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
             ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::NewerFormatVersion,
             format!(
-                "Format v{} / familyVersion {} is newer than this library's verified support (v{} / fv{}).",
+                "Format v{} / familyVersion {} is outside this library's verified support (v{} / fv{}).",
                 header.version, header.family_version, FORMAT_VERSION, SMASH_64_FAMILY_VERSION
             ),
         );
@@ -287,7 +336,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
 
     if get_recognized_rom_by_good_name(&header.good_name).is_none() {
         out.add(
-            ReplayabilityReasonTier::Unsupported,
+            ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::UnrecognizedRom,
             format!(
                 "ROM \"{}\" is not a recognized Smash 64 build.",
@@ -303,12 +352,12 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
     }
 
     // --- Emulator & plugin provenance ---
-    if !is_rmgk_client(&header.client_name) {
+    if !is_rmgk_recorder_client(&header.client_name) {
         out.add(
             ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::UnverifiedEmulatorClient,
             format!(
-                "Client \"{}\" is not RMG-K; recordings from other emulators may desync.",
+                "Client \"{}\" is not a verified RMG-K recorder version string.",
                 header.client_name
             ),
         );
@@ -316,7 +365,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
 
     if let Some(rsp) = session_settings
         .and_then(|ss| ss.rsp_plugin.as_deref())
-        .map(str::trim)
+        .map(trim_ascii)
         .filter(|s| !s.is_empty())
     {
         let lower = rsp.to_ascii_lowercase();
@@ -355,7 +404,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
             out.add(
                 ReplayabilityReasonTier::Unknown,
                 ReplayabilityReasonCode::UnverifiedCpuPort,
-                "Matches with CPU ports have not been verified end-to-end.",
+                "Matches with CPU ports have not been verified in the re-simulation harness.",
             );
         }
         if seated_ports.len() != 2 {
@@ -373,7 +422,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
     // --- Input representation & pause/countdown coverage ---
     if header.family_version < 6 {
         out.add(
-            ReplayabilityReasonTier::Unsupported,
+            ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::NonRawInputs,
             format!(
                 "smash64 familyVersion {} records processed fighter input instead of raw controller input.",
@@ -384,7 +433,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
 
     if !view.has_pause_data {
         out.add(
-            ReplayabilityReasonTier::Unsupported,
+            ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::MissingPauseData,
             "Replay does not declare PauseFrame (0x0D) / countdown input coverage.",
         );
@@ -402,9 +451,9 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
         Some(ss) => {
             if ss.randomize_interrupt {
                 out.add(
-                    ReplayabilityReasonTier::Unsupported,
+                    ReplayabilityReasonTier::Unknown,
                     ReplayabilityReasonCode::RandomizedInterrupts,
-                    "SessionSettings.randomize_interrupt is enabled; interrupt jitter breaks deterministic replay.",
+                    "SessionSettings.randomize_interrupt was enabled (RMG-K offline default); matches often reproduce when replayed with 0, but deterministic timing is not guaranteed.",
                 );
             }
         }
@@ -425,23 +474,31 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
         out.add(
             ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::MidMatchSaveData,
-            "Non-frame-0 SaveData changes have not been verified end-to-end.",
+            "Non-frame-0 SaveData changes have not been verified in the re-simulation harness.",
         );
     }
 
     if let Some(ss) = session_settings {
-        // Only SaveSource::BLANK (or save_type == 5, no save) is guaranteed blank.
-        // Legacy save_loading_disabled == Some(true) means "blank or session-supplied"
-        // without embedded SaveData, so it cannot be treated as guaranteed blank.
-        let is_self_contained_save = ss.save_source == Some(SaveSource::BLANK)
-            || ss.save_type == 5
-            || has_embedded_frame0_save_for_type(view.save_data, ss.save_type);
-        if !is_self_contained_save {
+        if ss.save_source == Some(SaveSource::EMULATOR_STATE) {
             out.add(
                 ReplayabilityReasonTier::Unknown,
-                ReplayabilityReasonCode::ExternalSaveDependency,
-                "Match ran with non-blank or uncertain save memory and embeds no matching non-empty frame-0 SaveData.",
+                ReplayabilityReasonCode::EmulatorStateSaveSource,
+                "Save memory came from an emulator state (savestate or late join) and has not been verified.",
             );
+        } else {
+            // Only SaveSource::BLANK (or save_type == 5, no save) is guaranteed blank.
+            // Legacy save_loading_disabled == Some(true) means "blank or session-supplied"
+            // without embedded SaveData, so it cannot be treated as guaranteed blank.
+            let is_self_contained_save = ss.save_source == Some(SaveSource::BLANK)
+                || ss.save_type == 5
+                || has_embedded_frame0_save_for_type(view.save_data, ss.save_type);
+            if !is_self_contained_save {
+                out.add(
+                    ReplayabilityReasonTier::Unknown,
+                    ReplayabilityReasonCode::ExternalSaveDependency,
+                    "Match ran with non-blank or uncertain save memory and embeds no matching non-empty frame-0 SaveData.",
+                );
+            }
         }
     }
 
@@ -456,7 +513,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
         out.add(
             ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::MidMatchCheatChange,
-            "Non-frame-0 cheat changes have not been verified end-to-end.",
+            "Non-frame-0 cheat changes have not been verified in the re-simulation harness.",
         );
     }
 
@@ -521,7 +578,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
         out.add(
             ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::UnverifiedItemsEnabled,
-            "Matches with items enabled have not been broadly verified end-to-end.",
+            "Matches with items enabled have not been broadly verified in the re-simulation harness.",
         );
     }
 
@@ -536,7 +593,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
         out.add(
             ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::UnverifiedTeamsEnabled,
-            "Team battles have not been verified end-to-end.",
+            "Team battles have not been verified in the re-simulation harness.",
         );
     }
 
@@ -556,19 +613,56 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
             ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::UnverifiedHandicapMode,
             format!(
-                "Handicap mode {:?} has not been verified end-to-end.",
+                "Handicap mode {:?} has not been verified in the re-simulation harness.",
                 ms.handicap_mode
             ),
         );
     }
 
-    if ms.game_type != GAME_TYPE_STOCK && ms.game_type != GAME_TYPE_TIMED_STOCK {
+    // Verified game_type is per ROM: Timed Stock (3) on Smash Remix 2.0.1,
+    // Stock (2) on vanilla NTSC-J / NTSC-U.
+    if header.good_name == GoodName::SMASH_REMIX_2_0_1 {
+        if ms.game_type != GAME_TYPE_TIMED_STOCK {
+            out.add(
+                ReplayabilityReasonTier::Unknown,
+                ReplayabilityReasonCode::UnverifiedGameType,
+                format!(
+                    "Only Timed Stock (game_type 3) is verified on Smash Remix 2.0.1 (found game_type {}).",
+                    ms.game_type
+                ),
+            );
+        }
+    } else if header.good_name == GoodName::SUPER_SMASH_BROS_J
+        || header.good_name == GoodName::SUPER_SMASH_BROS_U
+    {
+        if ms.game_type != GAME_TYPE_STOCK {
+            out.add(
+                ReplayabilityReasonTier::Unknown,
+                ReplayabilityReasonCode::UnverifiedGameType,
+                format!(
+                    "Only Stock (game_type 2) is verified on vanilla Smash 64 (found game_type {}).",
+                    ms.game_type
+                ),
+            );
+        }
+    } else if ms.game_type != GAME_TYPE_STOCK && ms.game_type != GAME_TYPE_TIMED_STOCK {
         out.add(
             ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::UnverifiedGameType,
             format!(
-                "Only Stock (2) and Timed Stock (3) matches are verified (found game_type {}).",
+                "Game type {} has not been verified in the re-simulation harness.",
                 ms.game_type
+            ),
+        );
+    }
+
+    if ms.damage_ratio != DEFAULT_DAMAGE_RATIO {
+        out.add(
+            ReplayabilityReasonTier::Unknown,
+            ReplayabilityReasonCode::UnverifiedDamageRatio,
+            format!(
+                "Only default 100% damage_ratio is verified (found {}%).",
+                ms.damage_ratio
             ),
         );
     }
@@ -590,7 +684,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
                 ReplayabilityReasonTier::Unknown,
                 ReplayabilityReasonCode::NonZeroBackupErrorFlags,
                 format!(
-                    "Non-zero backup_error_flags (0x{flags:02x}) has not been verified end-to-end."
+                    "Non-zero backup_error_flags (0x{flags:02x}) has not been verified in the re-simulation harness."
                 ),
             );
         }
@@ -744,7 +838,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
                             ReplayabilityReasonTier::Unknown,
                             ReplayabilityReasonCode::UnverifiedRemixMode,
                             format!(
-                                "Smash Remix mode vs_mode_flag={} has not been verified end-to-end.",
+                                "Smash Remix mode vs_mode_flag={} has not been verified in the re-simulation harness.",
                                 globals.vs_mode_flag
                             ),
                         );
@@ -775,7 +869,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
                         out.add(
                             ReplayabilityReasonTier::Unknown,
                             ReplayabilityReasonCode::UnverifiedRemixCssOverride,
-                            "Non-default Remix CSS debug menu overrides have not been verified end-to-end.",
+                            "Non-default Remix CSS debug menu overrides have not been verified in the re-simulation harness.",
                         );
                     }
                 }
@@ -796,7 +890,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
             out.add(
                 ReplayabilityReasonTier::Unknown,
                 ReplayabilityReasonCode::UnverifiedRemixInputRewrite,
-                "Smash Remix Single Button Mode rewrites raw inputs and has not been verified end-to-end.",
+                "Smash Remix Single Button Mode rewrites raw inputs and has not been verified in the re-simulation harness.",
             );
         }
 
@@ -815,14 +909,13 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
     (seated_ports, seated_human_ports)
 }
 
-/// Assesses whether a parsed [`MatchMetadata`] can be loaded back into RMG-K
-/// for exact in-emulator replay without decompressing the full frame stream.
+/// Assesses whether a parsed [`MatchMetadata`] can be loaded back into an
+/// emulator for exact playback without decompressing the full frame stream.
 ///
-/// Runs every header, session, seed, settings, cheat, save, and Remix check
-/// available before frame `0`. It cannot verify frame/countdown/pause stream
-/// contiguity ([`ReplayabilityReasonCode::NoFrames`] /
-/// [`ReplayabilityReasonCode::MissingFrameData`]) or detect mid-match
-/// `CheatCode`/`SaveData` events occurring at `frame != 0`; call
+/// Always returns `complete: false`. Runs every header, session, seed,
+/// settings, cheat, save, and Remix check available before frame `0`, but
+/// cannot verify frame/countdown/pause contiguity, detect missing countdowns
+/// or unseated pauses, or see non-frame-0 `CheatCode`/`SaveData` events. Call
 /// [`assess_emulator_replayability`] on a full [`Replay`] for the complete
 /// check.
 #[must_use]
@@ -842,13 +935,14 @@ pub fn assess_metadata_replayability(metadata: &MatchMetadata) -> ReplayabilityR
         has_pause_data: metadata.has_pause_data,
     };
     check_metadata(&view, &mut out);
-    out.finish()
+    out.finish(false)
 }
 
-/// Assesses whether a fully parsed [`Replay`] can be loaded back into RMG-K
-/// for exact in-emulator replay, returning a three-tier verdict
+/// Assesses whether a fully parsed [`Replay`] can be loaded back into an
+/// emulator for exact playback, returning a three-tier verdict
 /// ([`ReplayabilityStatus::Replayable`], [`ReplayabilityStatus::Unsupported`],
-/// or [`ReplayabilityStatus::Unknown`]) and every reason that contributed to it.
+/// or [`ReplayabilityStatus::Unknown`]) with `complete: true` and every reason
+/// that contributed to it.
 #[must_use]
 pub fn assess_emulator_replayability(replay: &Replay) -> ReplayabilityReport {
     let mut out = ReasonCollector::new();
@@ -896,7 +990,8 @@ pub fn assess_emulator_replayability(replay: &Replay) -> ReplayabilityReport {
         true
     };
 
-    let validate_pauses = || -> bool {
+    let mut has_unverified_pause_port = false;
+    let mut validate_pauses = || -> bool {
         if pauses.is_empty() {
             return true;
         }
@@ -913,12 +1008,21 @@ pub fn assess_emulator_replayability(replay: &Replay) -> ReplayabilityReport {
                     return false;
                 }
             }
+            if span.pausing_port > 3 {
+                return false;
+            }
+            if replay.match_start.slot_type[usize::from(span.pausing_port)] != SlotType::Human {
+                has_unverified_pause_port = true;
+            }
             prev_after = Some(span.after_frame);
             if span.frames.is_empty() {
                 return false;
             }
             for (i, pf) in span.frames.iter().enumerate() {
-                if pf.frame != span.after_frame || usize::try_from(pf.pause_index).ok() != Some(i) {
+                if pf.frame != span.after_frame
+                    || usize::try_from(pf.pause_index).ok() != Some(i)
+                    || pf.pausing_port != span.pausing_port
+                {
                     return false;
                 }
                 if pf.ports.iter().any(Option::is_none) {
@@ -936,11 +1040,20 @@ pub fn assess_emulator_replayability(replay: &Replay) -> ReplayabilityReport {
             "Replay contains no recorded frames.",
         );
     } else if final_frame >= 0 {
+        if countdown_frames.is_empty() {
+            out.add(
+                ReplayabilityReasonTier::Unknown,
+                ReplayabilityReasonCode::MissingCountdownFrames,
+                "Replay has no pre-match countdown frames (may have started mid-match or from a converter that omits countdown).",
+            );
+        }
         let expected_len = usize::try_from(final_frame)
             .ok()
             .and_then(|n| n.checked_add(1));
+        let countdown_valid = validate_countdown();
+        let pauses_valid = validate_pauses();
         let mut valid_stream =
-            expected_len == Some(frames.len()) && validate_countdown() && validate_pauses();
+            expected_len == Some(frames.len()) && countdown_valid && pauses_valid;
         if valid_stream {
             for (i, frame) in frames.iter().enumerate() {
                 if usize::try_from(frame.frame).ok() != Some(i) {
@@ -965,6 +1078,13 @@ pub fn assess_emulator_replayability(replay: &Replay) -> ReplayabilityReport {
                 "Recorded ongoing, countdown, or pause frames are non-contiguous or missing required inputs.",
             );
         }
+        if has_unverified_pause_port {
+            out.add(
+                ReplayabilityReasonTier::Unknown,
+                ReplayabilityReasonCode::UnverifiedPausePort,
+                "A pause was initiated by an unseated or CPU port, which can diverge on replay.",
+            );
+        }
     } else {
         // Match ended before GO (during countdown): spec §4.2/§4.3 requires final_frame == -1
         let valid_countdown_abort = final_frame == -1
@@ -981,5 +1101,5 @@ pub fn assess_emulator_replayability(replay: &Replay) -> ReplayabilityReport {
         }
     }
 
-    out.finish()
+    out.finish(true)
 }

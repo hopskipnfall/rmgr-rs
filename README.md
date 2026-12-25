@@ -106,30 +106,42 @@ cargo run --example inspect_replay -- path/to/match.rmgr
 
 `assess_emulator_replayability(&replay)` (and `assess_metadata_replayability(&meta)`
 for fast corpus scanning with `parse_match_metadata`) classifies whether a
-replay can be loaded back into RMG-K for exact in-emulator playback:
+replay can be loaded back into an emulator for exact playback:
 
-- `ReplayabilityStatus::Replayable` — matches an empirically verified RMG-K
-  configuration (vanilla NTSC-J/NTSC-U or Smash Remix 2.0.1, `family_version`
-  6–7 raw inputs with pause/countdown support, verified pre-init `scene_seed`,
-  deterministic `SessionSettings`, self-contained save memory, verified 2P
-  Stock / Timed Stock ruleset and standard VS stage, complete scene-switch
-  `RemixSettings` on Remix, and — for `assess_emulator_replayability` —
-  contiguous frame/countdown/pause inputs).
-- `ReplayabilityStatus::Unsupported` — known not to replay accurately (missing
-  required data, pre-raw-input `family_version < 6`, invalid `scene_seed`,
-  randomized interrupts, malformed/fallback `RemixSettings`, known unreplayable
-  Remix modes such as King of the Hill, 12-Character Battle, Tag Team, and Salty
-  Runback, or missing frame/countdown/pause inputs).
+- `ReplayabilityStatus::Replayable` — matches a configuration empirically
+  verified in the `rmgr-resim` headless harness driving `libmupen64plus` (RMG-K
+  itself does not yet implement `.rmgr` playback): a real RMG-K recorder version
+  string on vanilla NTSC-J/NTSC-U (2P Stock) or Smash Remix 2.0.1 (2P Timed
+  Stock), `family_version` 6–7 raw inputs with pause/countdown support and
+  non-empty countdown frames, verified pre-init `scene_seed`, deterministic
+  `SessionSettings` (`randomize_interrupt == false`), self-contained save memory
+  (not `SaveSource::EMULATOR_STATE`), default 100% `damage_ratio`, standard VS
+  stage, complete scene-switch `RemixSettings` on Remix, and — when
+  `report.complete` is `true` — contiguous frame/countdown/pause inputs (with
+  pauses initiated only by seated human ports). Note that the current RMG-K
+  recorder only stores cheats active at match start (`frame == 0`), so mid-match
+  cheat toggles are not captured in its files, and frame-0 cheat playback itself
+  has not been verified end-to-end.
+- `ReplayabilityStatus::Unsupported` — known not to replay accurately (non-`smash64`
+  family, missing `MatchSettings`/`SessionSettings`, missing or invalid
+  `scene_seed`, malformed `SaveData`, missing/malformed/fallback `RemixSettings`,
+  known unreplayable Remix modes such as King of the Hill, 12-Character Battle,
+  Tag Team, and Salty Runback, or missing/non-contiguous frame/countdown/pause
+  inputs).
 - `ReplayabilityStatus::Unknown` — not proven broken, but outside the verified
-  envelope or carrying uncertain provenance (non-RMG-K clients such as PJ64KVE
-  converters, non-mupen64plus RSP plugins, `19XX TE 1.6`, external save
-  dependencies, non-frame-0 cheat/save changes, unverified modes/stages/rules,
-  Remix CSS debug overrides, or Sonic).
+  envelope or carrying uncertain provenance (unrecognized ROM builds,
+  `19XX TE 1.6`, non-RMG-K recorder clients such as `RMG-K rmgr-resim` or
+  PJ64KVE converters, non-mupen64plus RSP plugins, `family_version < 6`, missing
+  `PauseFrame` declaration or missing countdown frames, unseated/CPU pause
+  ports, `randomize_interrupt == true`, `SaveSource::EMULATOR_STATE` or external
+  save dependencies, non-frame-0 cheat/save changes, non-100% `damage_ratio`,
+  unverified modes/stages/rules, Remix CSS debug overrides, or Sonic).
 
-Note that `assess_metadata_replayability` stops before frame `0`, so it cannot
-verify frame/countdown/pause contiguity or detect non-frame-0 `CheatCode` /
+`assess_metadata_replayability` returns `report.complete == false` because it
+stops before frame `0` and cannot verify frame/countdown/pause contiguity,
+missing countdown frames, unseated pauses, or non-frame-0 `CheatCode` /
 `SaveData` events; call `assess_emulator_replayability` on a full `Replay` for
-the complete check.
+`complete == true`.
 
 ## Optional `serde` feature
 

@@ -1,7 +1,7 @@
 use rmgr::{
-    assess_emulator_replayability, assess_metadata_replayability, CharacterId, CheatCode, Frame,
-    FramePortData, GameEndReason, GoodName, HandicapMode, InputFrame, MatchEnd, MatchMetadata,
-    MatchResult, MatchSettings, MatchStart, PauseFrame, PauseSpan, PausedFrame,
+    assess_emulator_replayability, assess_metadata_replayability, parse_replay, CharacterId,
+    CheatCode, Frame, FramePortData, GameEndReason, GoodName, HandicapMode, InputFrame, MatchEnd,
+    MatchMetadata, MatchResult, MatchSettings, MatchStart, PauseFrame, PauseSpan, PausedFrame,
     RemixModeGlobalIndex, RemixSettingsCaptureSource, RemixSettingsData, RemixSettingsKind, Replay,
     ReplayHeader, ReplayabilityReasonCode, ReplayabilityReasonTier, ReplayabilityStatus,
     SaveDataGroup, SaveDataKind, SaveSource, SessionSettings, SlotType, StageId,
@@ -188,7 +188,7 @@ fn make_replayable_vanilla() -> Replay {
         remix_settings: None,
         has_remix_settings: true,
         frames: make_frames(5),
-        countdown_frames: Vec::new(),
+        countdown_frames: vec![make_frame(-2), make_frame(-1)],
         pauses: Vec::new(),
         has_pause_data: true,
         has_item_holder_data: true,
@@ -206,7 +206,7 @@ fn make_replayable_remix() -> Replay {
     let mut r = make_replayable_vanilla();
     r.header.good_name = GoodName::SMASH_REMIX_2_0_1.into();
     let ms = r.match_settings.as_mut().unwrap();
-    ms.game_type = 3; // Timed Stock (Smash Remix default)
+    ms.game_type = 3; // Timed Stock (verified on Smash Remix 2.0.1)
     ms.scene_frame_counter = Some(1639);
     r.remix_settings = Some(make_remix_settings());
     r.has_remix_settings = true;
@@ -240,28 +240,30 @@ fn replayable_verified_configs() {
     let vanilla_j = make_replayable_vanilla();
     let report = assess_emulator_replayability(&vanilla_j);
     assert_eq!(report.status, ReplayabilityStatus::Replayable);
+    assert!(report.complete);
     assert!(report.reasons.is_empty());
-    assert_eq!(
-        assess_metadata_replayability(&to_metadata(&vanilla_j)).status,
-        ReplayabilityStatus::Replayable
-    );
 
-    let mut vanilla_na = make_replayable_vanilla();
-    vanilla_na.header.good_name = GoodName::SUPER_SMASH_BROS_U.into();
-    vanilla_na.header.client_name = "RMG-K".into();
-    vanilla_na.match_settings.as_mut().unwrap().game_type = 3;
-    vanilla_na.cheat_codes = vec![CheatCode {
-        frame: 0,
-        cheat_index: 0,
-        address: 0x800a_4937,
-        value: 0x00ff,
-    }];
-    vanilla_na.countdown_frames = vec![make_frame(-2), make_frame(-1)];
-    vanilla_na.pauses = vec![make_pause_span(2, 3, 0)];
-    assert_eq!(
-        assess_emulator_replayability(&vanilla_na).status,
-        ReplayabilityStatus::Replayable
-    );
+    let meta_report = assess_metadata_replayability(&to_metadata(&vanilla_j));
+    assert_eq!(meta_report.status, ReplayabilityStatus::Replayable);
+    assert!(!meta_report.complete);
+
+    for client_name in ["RMG-K v0.9.16", "RMG-K vdev-2503-661f2eaa", "RMG-K 0.9.16"] {
+        let mut vanilla_na = make_replayable_vanilla();
+        vanilla_na.header.good_name = GoodName::SUPER_SMASH_BROS_U.into();
+        vanilla_na.header.client_name = client_name.into();
+        vanilla_na.cheat_codes = vec![CheatCode {
+            frame: 0,
+            cheat_index: 0,
+            address: 0x800a_4937,
+            value: 0x00ff,
+        }];
+        vanilla_na.pauses = vec![make_pause_span(2, 3, 0)];
+        assert_eq!(
+            assess_emulator_replayability(&vanilla_na).status,
+            ReplayabilityStatus::Replayable,
+            "{client_name}"
+        );
+    }
 
     let remix = make_replayable_remix();
     assert_eq!(
@@ -305,9 +307,17 @@ fn unsupported_structural_seed_and_session_checks() {
     assert_eq!(report.status, ReplayabilityStatus::Unsupported);
     let c = codes(&report);
     assert!(c.contains(&ReplayabilityReasonCode::NotSmash64Family));
-    assert!(c.contains(&ReplayabilityReasonCode::UnrecognizedRom));
     assert!(c.contains(&ReplayabilityReasonCode::NoSeatedPorts));
     assert!(c.contains(&ReplayabilityReasonCode::MissingMatchSettings));
+    assert_eq!(
+        report
+            .reasons
+            .iter()
+            .find(|r| r.code == ReplayabilityReasonCode::UnrecognizedRom)
+            .unwrap()
+            .tier,
+        ReplayabilityReasonTier::Unknown
+    );
 
     let mut old_fv = make_replayable_vanilla();
     old_fv.header.family_version = 2;
@@ -315,10 +325,27 @@ fn unsupported_structural_seed_and_session_checks() {
     let ms = old_fv.match_settings.as_mut().unwrap();
     ms.scene_seed = None;
     ms.scene_seed_valid = None;
-    let c = codes(&assess_emulator_replayability(&old_fv));
-    assert!(c.contains(&ReplayabilityReasonCode::NonRawInputs));
-    assert!(c.contains(&ReplayabilityReasonCode::MissingPauseData));
-    assert!(c.contains(&ReplayabilityReasonCode::MissingSceneSeed));
+    let report = assess_emulator_replayability(&old_fv);
+    assert_eq!(report.status, ReplayabilityStatus::Unsupported);
+    assert_eq!(
+        report
+            .reasons
+            .iter()
+            .find(|r| r.code == ReplayabilityReasonCode::NonRawInputs)
+            .unwrap()
+            .tier,
+        ReplayabilityReasonTier::Unknown
+    );
+    assert_eq!(
+        report
+            .reasons
+            .iter()
+            .find(|r| r.code == ReplayabilityReasonCode::MissingPauseData)
+            .unwrap()
+            .tier,
+        ReplayabilityReasonTier::Unknown
+    );
+    assert!(codes(&report).contains(&ReplayabilityReasonCode::MissingSceneSeed));
 
     let mut invalid_seed = make_replayable_vanilla();
     invalid_seed
@@ -368,7 +395,6 @@ fn unsupported_structural_seed_and_session_checks() {
         SlotType::Empty,
         SlotType::Empty,
     ];
-    multi.session_settings.as_mut().unwrap().randomize_interrupt = true;
     multi.malformed_save_data_kinds = vec![SaveDataKind::SRAM];
     let ms = multi.match_settings.as_mut().unwrap();
     ms.item_frequency = 2;
@@ -377,7 +403,6 @@ fn unsupported_structural_seed_and_session_checks() {
     ms.team_attack = None;
     ms.port_cpu_level = [0, 0, 0, 0];
     let c = codes(&assess_emulator_replayability(&multi));
-    assert!(c.contains(&ReplayabilityReasonCode::RandomizedInterrupts));
     assert!(c.contains(&ReplayabilityReasonCode::MalformedSaveData));
     assert!(c.contains(&ReplayabilityReasonCode::MissingItemToggles));
     assert!(c.contains(&ReplayabilityReasonCode::UnverifiedItemsEnabled));
@@ -418,7 +443,6 @@ fn unsupported_remix_modes_capture_and_tables() {
         );
     }
 
-    // Independent per-kind validation: missing toggles + malformed css + fallback + KOTH all reported
     let mut partial = make_replayable_remix();
     let rs = partial.remix_settings.as_mut().unwrap();
     rs.toggles = None;
@@ -450,6 +474,7 @@ fn unsupported_remix_modes_capture_and_tables() {
 fn unsupported_frame_countdown_and_pause_gaps() {
     let mut no_frames = make_replayable_vanilla();
     no_frames.frames.clear();
+    no_frames.countdown_frames.clear();
     assert!(codes(&assess_emulator_replayability(&no_frames))
         .contains(&ReplayabilityReasonCode::NoFrames));
 
@@ -457,13 +482,10 @@ fn unsupported_frame_countdown_and_pause_gaps() {
     gap.frames.retain(|f| f.frame != 2);
     assert!(codes(&assess_emulator_replayability(&gap))
         .contains(&ReplayabilityReasonCode::MissingFrameData));
-    // Metadata-only check stops before frame 0 so it cannot see the ongoing frame gap
-    assert_eq!(
-        assess_metadata_replayability(&to_metadata(&gap)).status,
-        ReplayabilityStatus::Replayable
-    );
+    let meta_gap = assess_metadata_replayability(&to_metadata(&gap));
+    assert_eq!(meta_gap.status, ReplayabilityStatus::Replayable);
+    assert!(!meta_gap.complete);
 
-    // Countdown gap when final_frame >= 0
     let mut cd_gap = make_replayable_vanilla();
     cd_gap.countdown_frames = vec![make_frame(-3), make_frame(-1)];
     assert!(codes(&assess_emulator_replayability(&cd_gap))
@@ -480,7 +502,6 @@ fn unsupported_frame_countdown_and_pause_gaps() {
     assert!(codes(&assess_emulator_replayability(&overflow_cd))
         .contains(&ReplayabilityReasonCode::MissingFrameData));
 
-    // Countdown abort with final_frame < -1
     let mut bad_abort = make_replayable_vanilla();
     bad_abort.frames.clear();
     bad_abort.countdown_frames = vec![make_frame(-3), make_frame(-2)];
@@ -491,13 +512,11 @@ fn unsupported_frame_countdown_and_pause_gaps() {
     assert!(codes(&assess_emulator_replayability(&bad_abort))
         .contains(&ReplayabilityReasonCode::MissingFrameData));
 
-    // Pause with out-of-range after_frame
     let mut bad_pause_after = make_replayable_vanilla();
     bad_pause_after.pauses = vec![make_pause_span(99, 2, 0)];
     assert!(codes(&assess_emulator_replayability(&bad_pause_after))
         .contains(&ReplayabilityReasonCode::MissingFrameData));
 
-    // Pause with pause_index gap
     let mut bad_pause_idx = make_replayable_vanilla();
     let mut span = make_pause_span(2, 2, 0);
     span.frames[1].pause_index = 2;
@@ -505,7 +524,6 @@ fn unsupported_frame_countdown_and_pause_gaps() {
     assert!(codes(&assess_emulator_replayability(&bad_pause_idx))
         .contains(&ReplayabilityReasonCode::MissingFrameData));
 
-    // Pause during countdown abort
     let mut pause_in_cd = make_replayable_vanilla();
     pause_in_cd.frames.clear();
     pause_in_cd.countdown_frames = vec![make_frame(-1)];
@@ -519,23 +537,130 @@ fn unsupported_frame_countdown_and_pause_gaps() {
 }
 
 #[test]
-fn unknown_pj64kve_save_edge_cases_and_unverified_setups() {
-    let mut pj64 = make_replayable_vanilla();
-    pj64.header.client_name = "PJ64KVE converter 2".into();
-    pj64.session_settings.as_mut().unwrap().gfx_plugin = Some("Jabo_Direct3D7".into());
-    pj64.session_settings.as_mut().unwrap().rsp_plugin = Some("RSP".into());
-    let report = assess_emulator_replayability(&pj64);
+fn unknown_review_edge_cases_and_unverified_setups() {
+    // randomize_interrupt == true -> Unknown (not Unsupported)
+    let mut jitter = make_replayable_vanilla();
+    jitter
+        .session_settings
+        .as_mut()
+        .unwrap()
+        .randomize_interrupt = true;
+    let report = assess_emulator_replayability(&jitter);
     assert_eq!(report.status, ReplayabilityStatus::Unknown);
-    let c = codes(&report);
-    assert!(c.contains(&ReplayabilityReasonCode::UnverifiedEmulatorClient));
-    assert!(c.contains(&ReplayabilityReasonCode::NonMupenRspPlugin));
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::RandomizedInterrupts]
+    );
 
-    let mut fork = make_replayable_vanilla();
-    fork.header.client_name = "RMG-K-fork v1".into();
-    fork.session_settings.as_mut().unwrap().rsp_plugin = Some("mupen64plus-rsp-".into());
-    let c = codes(&assess_emulator_replayability(&fork));
-    assert!(c.contains(&ReplayabilityReasonCode::UnverifiedEmulatorClient));
-    assert!(c.contains(&ReplayabilityReasonCode::NonMupenRspPlugin));
+    // fv5 processed inputs and missing pauseData -> Unknown (not Unsupported)
+    let mut fv5 = make_replayable_vanilla();
+    fv5.header.family_version = 5;
+    fv5.has_pause_data = false;
+    let report = assess_emulator_replayability(&fv5);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![
+            ReplayabilityReasonCode::NonRawInputs,
+            ReplayabilityReasonCode::MissingPauseData,
+        ]
+    );
+
+    // No countdown with final_frame >= 0 -> Unknown
+    let mut no_cd = make_replayable_vanilla();
+    no_cd.countdown_frames.clear();
+    let report = assess_emulator_replayability(&no_cd);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::MissingCountdownFrames]
+    );
+
+    // SaveSource::EMULATOR_STATE -> Unknown even with embedded SRAM
+    let mut emu_state = make_replayable_vanilla();
+    emu_state.session_settings.as_mut().unwrap().save_source = Some(SaveSource::EMULATOR_STATE);
+    emu_state.save_data = vec![SaveDataGroup {
+        frame: 0,
+        kind: SaveDataKind::SRAM,
+        data: vec![0u8; 32],
+    }];
+    let report = assess_emulator_replayability(&emu_state);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::EmulatorStateSaveSource]
+    );
+
+    // Unseated or CPU pausing port -> Unknown
+    let mut unseated_pause = make_replayable_vanilla();
+    unseated_pause.pauses = vec![make_pause_span(2, 2, 2)];
+    let report = assess_emulator_replayability(&unseated_pause);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::UnverifiedPausePort]
+    );
+
+    // Per-ROM game_type and non-100% damage_ratio
+    let mut vanilla_timed = make_replayable_vanilla();
+    vanilla_timed.match_settings.as_mut().unwrap().game_type = 3;
+    assert_eq!(
+        codes(&assess_emulator_replayability(&vanilla_timed)),
+        vec![ReplayabilityReasonCode::UnverifiedGameType]
+    );
+
+    let mut remix_stock = make_replayable_remix();
+    remix_stock.match_settings.as_mut().unwrap().game_type = 2;
+    assert_eq!(
+        codes(&assess_emulator_replayability(&remix_stock)),
+        vec![ReplayabilityReasonCode::UnverifiedGameType]
+    );
+
+    let mut dmg200 = make_replayable_vanilla();
+    dmg200.match_settings.as_mut().unwrap().damage_ratio = 200;
+    assert_eq!(
+        codes(&assess_emulator_replayability(&dmg200)),
+        vec![ReplayabilityReasonCode::UnverifiedDamageRatio]
+    );
+
+    // Client and RSP edge cases (including rmgr-resim and U+FEFF BOM)
+    for client_name in [
+        "RMG-K",
+        "RMG-K rmgr-resim",
+        "RMG-K test-fixture",
+        "RMG-K vtest",
+        "RMG-K-fork v1",
+        "PJ64KVE converter 2",
+    ] {
+        let mut r = make_replayable_vanilla();
+        r.header.client_name = client_name.into();
+        let rep = assess_emulator_replayability(&r);
+        assert_eq!(rep.status, ReplayabilityStatus::Unknown, "{client_name}");
+        assert_eq!(
+            codes(&rep),
+            vec![ReplayabilityReasonCode::UnverifiedEmulatorClient],
+            "{client_name}"
+        );
+    }
+
+    for rsp in ["RSP", "mupen64plus-rsp-", "\u{FEFF}mupen64plus-rsp-hle"] {
+        let mut r = make_replayable_vanilla();
+        r.session_settings.as_mut().unwrap().rsp_plugin = Some(rsp.into());
+        let rep = assess_emulator_replayability(&r);
+        assert_eq!(rep.status, ReplayabilityStatus::Unknown, "{rsp:?}");
+        assert_eq!(
+            codes(&rep),
+            vec![ReplayabilityReasonCode::NonMupenRspPlugin],
+            "{rsp:?}"
+        );
+    }
+
+    // Future unrecognized ROM -> Unknown (not Unsupported)
+    let mut future_rom = make_replayable_vanilla();
+    future_rom.header.good_name = "SmashRemix2.1.0".into();
+    let rep = assess_emulator_replayability(&future_rom);
+    assert_eq!(rep.status, ReplayabilityStatus::Unknown);
+    assert_eq!(codes(&rep), vec![ReplayabilityReasonCode::UnrecognizedRom]);
 
     let mut newer = make_replayable_vanilla();
     newer.header.version = FORMAT_VERSION + 1;
@@ -547,7 +672,7 @@ fn unknown_pj64kve_save_edge_cases_and_unverified_setups() {
     assert!(codes(&assess_emulator_replayability(&te))
         .contains(&ReplayabilityReasonCode::UnverifiedRomBuild));
 
-    // Empty frame-0 SRAM marker does not satisfy ExternalSaveDependency
+    // Empty frame-0 SRAM marker and legacy save_loading_disabled -> ExternalSaveDependency
     let mut empty_marker = make_replayable_vanilla();
     empty_marker.session_settings.as_mut().unwrap().save_source = Some(SaveSource::OWN);
     empty_marker.save_data = vec![SaveDataGroup {
@@ -558,7 +683,6 @@ fn unknown_pj64kve_save_edge_cases_and_unverified_setups() {
     assert!(codes(&assess_emulator_replayability(&empty_marker))
         .contains(&ReplayabilityReasonCode::ExternalSaveDependency));
 
-    // Legacy save_loading_disabled == Some(true) without save_source is ExternalSaveDependency
     let mut legacy_save = make_replayable_vanilla();
     let ss = legacy_save.session_settings.as_mut().unwrap();
     ss.save_source = None;
@@ -566,7 +690,6 @@ fn unknown_pj64kve_save_edge_cases_and_unverified_setups() {
     assert!(codes(&assess_emulator_replayability(&legacy_save))
         .contains(&ReplayabilityReasonCode::ExternalSaveDependency));
 
-    // Unknown cheat state and non-frame-0 cheats/saves (including negative frame)
     let mut unknown_cheats = make_replayable_vanilla();
     unknown_cheats.has_cheat_code_data = false;
     assert!(codes(&assess_emulator_replayability(&unknown_cheats))
@@ -635,7 +758,7 @@ fn unknown_pj64kve_save_edge_cases_and_unverified_setups() {
 fn unsupported_reasons_are_ordered_before_unknown_reasons() {
     let mut r = make_replayable_vanilla();
     r.header.client_name = "PJ64KVE converter 1".into();
-    r.header.family_version = 5;
+    r.match_settings.as_mut().unwrap().scene_seed_valid = Some(false);
     let report = assess_emulator_replayability(&r);
     assert_eq!(report.status, ReplayabilityStatus::Unsupported);
     assert_eq!(
@@ -646,4 +769,62 @@ fn unsupported_reasons_are_ordered_before_unknown_reasons() {
         report.reasons.last().unwrap().tier,
         ReplayabilityReasonTier::Unknown
     );
+}
+
+#[test]
+fn shared_recorder_fixtures_match_rmgr_ts() {
+    let cases: &[(&str, &[u8], ReplayabilityStatus, &[ReplayabilityReasonCode])] = &[
+        (
+            "writer-v5-vanilla.rmgr",
+            include_bytes!("fixtures/writer-v5-vanilla.rmgr"),
+            ReplayabilityStatus::Unknown,
+            &[
+                ReplayabilityReasonCode::UnverifiedEmulatorClient,
+                ReplayabilityReasonCode::NonRawInputs,
+            ],
+        ),
+        (
+            "writer-v5-remix.rmgr",
+            include_bytes!("fixtures/writer-v5-remix.rmgr"),
+            ReplayabilityStatus::Unsupported,
+            &[
+                ReplayabilityReasonCode::UnsupportedRemixMode,
+                ReplayabilityReasonCode::UnverifiedEmulatorClient,
+                ReplayabilityReasonCode::NonRawInputs,
+                ReplayabilityReasonCode::UnverifiedGameType,
+                ReplayabilityReasonCode::UnverifiedRemixCssOverride,
+            ],
+        ),
+        (
+            "writer-v7-cpp.rmgr",
+            include_bytes!("fixtures/writer-v7-cpp.rmgr"),
+            ReplayabilityStatus::Unsupported,
+            &[
+                ReplayabilityReasonCode::InvalidSceneSeed,
+                ReplayabilityReasonCode::MissingRemixSettings,
+                ReplayabilityReasonCode::UnverifiedEmulatorClient,
+                ReplayabilityReasonCode::NonMupenRspPlugin,
+                ReplayabilityReasonCode::UnverifiedGameType,
+                ReplayabilityReasonCode::MissingCountdownFrames,
+            ],
+        ),
+        (
+            "real-v4-trimmed.rmgr",
+            include_bytes!("fixtures/real-v4-trimmed.rmgr"),
+            ReplayabilityStatus::Unsupported,
+            &[
+                ReplayabilityReasonCode::MissingFrameData,
+                ReplayabilityReasonCode::NonRawInputs,
+                ReplayabilityReasonCode::ExternalSaveDependency,
+            ],
+        ),
+    ];
+
+    for &(name, bytes, expected_status, expected_codes) in cases {
+        let parsed = parse_replay(bytes).expect(name);
+        let report = assess_emulator_replayability(&parsed);
+        assert_eq!(report.status, expected_status, "{name}");
+        assert!(report.complete, "{name}");
+        assert_eq!(codes(&report), expected_codes, "{name}");
+    }
 }
