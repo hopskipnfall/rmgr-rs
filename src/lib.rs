@@ -51,6 +51,7 @@ pub mod lookups;
 pub mod parse;
 pub mod query;
 pub mod remix_settings;
+pub mod replayability;
 pub mod serialize;
 pub mod types;
 
@@ -72,6 +73,10 @@ pub use crate::remix_settings::{
     get_remix_201_toggle, get_remix_css_debug_menu, get_remix_css_debug_menu_value,
     get_remix_mode_globals, Remix201ToggleIndex, Remix201ToggleKey, RemixToggleSource,
     REMIX_2_0_1_SRAM_REVISION, REMIX_2_0_1_TOGGLE_COUNT, REMIX_2_0_1_TOGGLE_INDEX,
+};
+pub use crate::replayability::{
+    assess_emulator_replayability, assess_metadata_replayability, ReplayabilityReason,
+    ReplayabilityReasonCode, ReplayabilityReasonTier, ReplayabilityReport, ReplayabilityStatus,
 };
 pub use crate::serialize::serialize_replay;
 pub use crate::types::*;

@@ -102,6 +102,35 @@ Inspect a replay from the command line with the included example:
 cargo run --example inspect_replay -- path/to/match.rmgr
 ```
 
+## In-emulator replayability heuristic
+
+`assess_emulator_replayability(&replay)` (and `assess_metadata_replayability(&meta)`
+for fast corpus scanning with `parse_match_metadata`) classifies whether a
+replay can be loaded back into RMG-K for exact in-emulator playback:
+
+- `ReplayabilityStatus::Replayable` — matches an empirically verified RMG-K
+  configuration (vanilla NTSC-J/NTSC-U or Smash Remix 2.0.1, `family_version`
+  6–7 raw inputs with pause/countdown support, verified pre-init `scene_seed`,
+  deterministic `SessionSettings`, self-contained save memory, verified 2P
+  Stock / Timed Stock ruleset and standard VS stage, complete scene-switch
+  `RemixSettings` on Remix, and — for `assess_emulator_replayability` —
+  contiguous frame/countdown/pause inputs).
+- `ReplayabilityStatus::Unsupported` — known not to replay accurately (missing
+  required data, pre-raw-input `family_version < 6`, invalid `scene_seed`,
+  randomized interrupts, malformed/fallback `RemixSettings`, known unreplayable
+  Remix modes such as King of the Hill, 12-Character Battle, Tag Team, and Salty
+  Runback, or missing frame/countdown/pause inputs).
+- `ReplayabilityStatus::Unknown` — not proven broken, but outside the verified
+  envelope or carrying uncertain provenance (non-RMG-K clients such as PJ64KVE
+  converters, non-mupen64plus RSP plugins, `19XX TE 1.6`, external save
+  dependencies, non-frame-0 cheat/save changes, unverified modes/stages/rules,
+  Remix CSS debug overrides, or Sonic).
+
+Note that `assess_metadata_replayability` stops before frame `0`, so it cannot
+verify frame/countdown/pause contiguity or detect non-frame-0 `CheatCode` /
+`SaveData` events; call `assess_emulator_replayability` on a full `Replay` for
+the complete check.
+
 ## Optional `serde` feature
 
 Enable `serde` support for all replay types and `FileId`:
