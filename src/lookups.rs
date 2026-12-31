@@ -2282,19 +2282,23 @@ fn remix_setting_value_slice_for_rom(
     good_name: Option<&str>,
 ) -> Option<&'static [&'static str]> {
     if good_name == Some(GoodName::SMASH_REMIX_2_0_0) {
-        if matches!(field, "punish_failed_z_cancel" | "punishFailedZCancel") {
-            return Some(&[
-                "Off",
-                "7% Damage",
-                "Lava Floor",
-                "Shield-Break",
-                "Instant K.O.",
-                "Force Taunt",
-                "Bury",
-                "Laugh Track",
-                "Egg",
-                "Random",
-            ]);
+        match field {
+            "japanese_stun_sleep" | "japaneseStunSleep" => return Some(&["Off"]),
+            "punish_failed_z_cancel" | "punishFailedZCancel" => {
+                return Some(&[
+                    "Off",
+                    "7% Damage",
+                    "Lava Floor",
+                    "Shield-Break",
+                    "Instant K.O.",
+                    "Force Taunt",
+                    "Bury",
+                    "Laugh Track",
+                    "Egg",
+                    "Random",
+                ]);
+            }
+            _ => {}
         }
     } else if good_name == Some(GoodName::SMASH_REMIX_1_5_2) {
         match field {
@@ -2316,6 +2320,21 @@ fn remix_setting_value_slice_for_rom(
                 ]);
             }
             "charge_smashes" | "chargeSmashes" => return Some(&["Off", "On"]),
+            // Settings absent in 1.5.2 (always 0 in real files; spec §5.1.1)
+            "japanese_stun_sleep"
+            | "japaneseStunSleep"
+            | "rage"
+            | "parrying"
+            | "special_zoom"
+            | "specialZoom"
+            | "single_button_mode"
+            | "singleButtonMode"
+            | "all_items_r_drop_aerial"
+            | "allItemsRDropAerial" => return Some(&["Off"]),
+            "game_speed" | "gameSpeed" => return Some(&["1/1"]),
+            "move_staling" | "moveStaling" | "stopwatch_item" | "stopwatchItem" => {
+                return Some(&["Default"]);
+            }
             _ => {}
         }
     }

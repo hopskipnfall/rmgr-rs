@@ -518,4 +518,21 @@ fn item_team_and_remix_setting_lookups() {
         get_remix_setting_value_name_for_rom("chargeSmashes", 2, Some(GoodName::SMASH_REMIX_1_5_2)),
         "chargeSmashes 2"
     );
+    // Settings absent on older builds keep 0 readable and fall back on non-zero
+    assert_eq!(
+        get_remix_setting_value_name_for_rom("rage", 0, Some(GoodName::SMASH_REMIX_1_5_2)),
+        "Off"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom("rage", 1, Some(GoodName::SMASH_REMIX_1_5_2)),
+        "rage 1"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom(
+            "japaneseStunSleep",
+            1,
+            Some(GoodName::SMASH_REMIX_2_0_0)
+        ),
+        "japaneseStunSleep 1"
+    );
 }

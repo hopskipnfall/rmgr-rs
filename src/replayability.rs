@@ -751,17 +751,25 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
         );
     }
 
-    // Verified game_type is per ROM: Timed Stock (3) on Smash Remix builds,
-    // Stock (2) on vanilla NTSC-J / NTSC-NA.
+    // Verified game_type is per ROM: Timed Stock (3) on Smash Remix 2.0.1
+    // (and expected on 2.0.0 / 1.5.2), Stock (2) on vanilla NTSC-J / NTSC-NA.
     if remix_build_spec(&header.good_name).is_some() {
         if ms.game_type != GAME_TYPE_TIMED_STOCK {
+            let msg = if header.good_name == GoodName::SMASH_REMIX_2_0_1 {
+                format!(
+                    "Only Timed Stock (game_type 3) is verified on Smash Remix 2.0.1 (found game_type {}).",
+                    ms.game_type
+                )
+            } else {
+                format!(
+                    "{} expects Timed Stock (game_type 3), found game_type {}.",
+                    header.good_name, ms.game_type
+                )
+            };
             out.add(
                 ReplayabilityReasonTier::Unknown,
                 ReplayabilityReasonCode::UnverifiedGameType,
-                format!(
-                    "Only Timed Stock (game_type 3) is verified on {} (found game_type {}).",
-                    header.good_name, ms.game_type
-                ),
+                msg,
             );
         }
     } else if header.good_name == GoodName::SUPER_SMASH_BROS_J

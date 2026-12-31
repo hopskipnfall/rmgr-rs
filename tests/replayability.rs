@@ -1089,4 +1089,41 @@ fn smash_remix_2_0_0_and_1_5_2_replayability() {
     let report = assess_emulator_replayability(&bad_r200);
     assert_eq!(report.status, ReplayabilityStatus::Unsupported);
     assert!(codes(&report).contains(&ReplayabilityReasonCode::MalformedRemixSettings));
+
+    // SmashRemix2.0.0 Single Button Mode toggle lives at index 57 (not 59)
+    let mut r200_sbm = r200.clone();
+    r200_sbm
+        .remix_settings
+        .as_mut()
+        .unwrap()
+        .toggles
+        .as_mut()
+        .unwrap()[57] = 1;
+    let report = assess_emulator_replayability(&r200_sbm);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert!(codes(&report).contains(&ReplayabilityReasonCode::UnverifiedRemixInputRewrite));
+
+    // Index 59 on 2.0.0 is Move Staling, NOT Single Button Mode
+    let mut r200_idx59 = r200.clone();
+    r200_idx59
+        .remix_settings
+        .as_mut()
+        .unwrap()
+        .toggles
+        .as_mut()
+        .unwrap()[59] = 1;
+    let report = assess_emulator_replayability(&r200_idx59);
+    assert!(!codes(&report).contains(&ReplayabilityReasonCode::UnverifiedRemixInputRewrite));
+
+    // Non-3 game_type on 2.0.0 / 1.5.2 flags UnverifiedGameType without claiming the build is verified
+    let mut r152_gt2 = r152.clone();
+    r152_gt2.match_settings.as_mut().unwrap().game_type = 2;
+    let report = assess_emulator_replayability(&r152_gt2);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    let gt_reason = report
+        .reasons
+        .iter()
+        .find(|r| r.code == ReplayabilityReasonCode::UnverifiedGameType)
+        .expect("expected UnverifiedGameType");
+    assert!(!gt_reason.message.contains("is verified"));
 }
