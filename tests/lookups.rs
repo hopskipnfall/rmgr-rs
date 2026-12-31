@@ -1,9 +1,9 @@
 use rmgr::lookups::{
     get_action_state_name, get_character_action_state_names, get_character_family,
-    get_character_group, get_character_name, get_game_definitions, get_item_kind_name,
-    get_recognized_rom_by_good_name, get_recognized_rom_by_md5, get_remix_setting_value_name,
-    get_stage_name, is_attack_state, is_captain_falcon_character, is_capture_state,
-    is_crouch_state, is_damage_state, is_dead_or_respawning_state, is_dead_state,
+    get_character_group, get_character_name, get_character_name_for_rom, get_game_definitions,
+    get_item_kind_name, get_recognized_rom_by_good_name, get_recognized_rom_by_md5,
+    get_remix_setting_value_name, get_stage_name, is_attack_state, is_captain_falcon_character,
+    is_capture_state, is_crouch_state, is_damage_state, is_dead_or_respawning_state, is_dead_state,
     is_donkey_kong_character, is_down_bound_state, is_down_state, is_electric_hit_state,
     is_fox_character, is_get_up_attack_state, is_grab_state, is_heavy_landing_state,
     is_jigglypuff_character, is_jp_original_12, is_jump_squat_state, is_jump_state,
@@ -144,7 +144,7 @@ fn stage_and_recognized_rom_lookups() {
     assert_eq!(defs.get_stage_name(0x0e, Language::En), "Battlefield");
     assert_eq!(defs.get_stage_name(0x0e, Language::Ja), "戦場");
 
-    assert_eq!(RECOGNIZED_ROMS.len(), 4);
+    assert_eq!(RECOGNIZED_ROMS.len(), 6);
     assert_eq!(
         get_recognized_rom_by_md5(" F7C52568A31AADF26E14DC2B6416B2ED ")
             .unwrap()
@@ -157,6 +157,30 @@ fn stage_and_recognized_rom_lookups() {
             .good_name,
         GoodName::SMASH_REMIX_2_0_1
     );
+    assert_eq!(
+        get_recognized_rom_by_md5("43571020FA5DDB138BBD7F64A8C9C0D4")
+            .unwrap()
+            .good_name,
+        GoodName::SMASH_REMIX_2_0_0
+    );
+    assert_eq!(
+        get_recognized_rom_by_md5("18ec45dd6c723aab1f2d6577c68164f2")
+            .unwrap()
+            .good_name,
+        GoodName::SMASH_REMIX_1_5_2
+    );
+    assert_eq!(
+        get_recognized_rom_by_good_name(GoodName::SMASH_REMIX_2_0_0)
+            .unwrap()
+            .description,
+        "Smash Remix 2.0.0"
+    );
+    assert_eq!(
+        get_recognized_rom_by_good_name(GoodName::SMASH_REMIX_1_5_2)
+            .unwrap()
+            .description,
+        "Smash Remix 1.5.2"
+    );
     assert!(get_recognized_rom_by_md5("00000000000000000000000000000000").is_none());
     assert_eq!(
         get_recognized_rom_by_good_name(GoodName::TE_19XX_1_6)
@@ -165,6 +189,82 @@ fn stage_and_recognized_rom_lookups() {
         "19XXTE 1.6 (NA)"
     );
     assert!(get_recognized_rom_by_good_name(GoodName::TE_19XXJ_1_1).is_none());
+}
+
+#[test]
+fn smash_remix_1_5_2_character_numbering() {
+    let defs_152 = get_game_definitions(Some(GoodName::SMASH_REMIX_1_5_2));
+    let defs_200 = get_game_definitions(Some(GoodName::SMASH_REMIX_2_0_0));
+    let defs_201 = get_game_definitions(Some(GoodName::SMASH_REMIX_2_0_1));
+
+    // Up to 0x47 (Dragon King), all Remix versions match.
+    assert_eq!(
+        defs_152.get_character_name(0x47, Language::En),
+        "Dragon King"
+    );
+    assert_eq!(defs_152.get_character_name(0x47, Language::Ja), "竜王");
+    assert_eq!(
+        get_character_name_for_rom(0x47, Language::En, Some(GoodName::SMASH_REMIX_1_5_2)),
+        "Dragon King"
+    );
+
+    // 0x48..=0x59 on 1.5.2 map to 0x4D..=0x5E on 2.0.x (shifted 5 earlier).
+    let expected_152: &[(u8, &str, &str)] = &[
+        (0x48, "Polygon Wario", "ポリゴンワリオ"),
+        (0x49, "Polygon Lucas", "ポリゴンリュカ"),
+        (0x4a, "Polygon Bowser", "ポリゴンクッパ"),
+        (0x4b, "Polygon Wolf", "ポリゴンウルフ"),
+        (0x4c, "Polygon Dr. Mario", "ポリゴンドクターマリオ"),
+        (0x4d, "Polygon Sonic", "ポリゴンソニック"),
+        (0x4e, "Polygon Sheik", "ポリゴンシーク"),
+        (0x4f, "Polygon Marina", "ポリゴンマリナ"),
+        (0x50, "Polygon Falco", "ポリゴンファルコ"),
+        (0x51, "Polygon Ganondorf", "ポリゴンガノンドロフ"),
+        (0x52, "Polygon Dark Samus", "ポリゴンダークサムス"),
+        (0x53, "Polygon Marth", "ポリゴンマルス"),
+        (0x54, "Polygon Mewtwo", "ポリゴンミュウツー"),
+        (0x55, "Polygon Dedede", "ポリゴンデデデ"),
+        (0x56, "Polygon Young Link", "ポリゴンこどもリンク"),
+        (0x57, "Polygon Goemon", "ポリゴンゴエモン"),
+        (0x58, "Polygon Conker", "ポリゴンコンカー"),
+        (0x59, "Polygon Banjo", "ポリゴンバンジョー"),
+    ];
+    for &(id, en, ja) in expected_152 {
+        assert_eq!(defs_152.get_character_name(id, Language::En), en);
+        assert_eq!(defs_152.get_character_name(id, Language::Ja), ja);
+        assert_eq!(
+            get_character_name_for_rom(id, Language::En, Some(GoodName::SMASH_REMIX_1_5_2)),
+            en
+        );
+        assert_eq!(
+            get_character_name_for_rom(id, Language::Ja, Some(GoodName::SMASH_REMIX_1_5_2)),
+            ja
+        );
+    }
+
+    // 0x5A..=0x60 do not exist on 1.5.2.
+    for id in 0x5a..=0x60u8 {
+        assert_eq!(
+            defs_152.get_character_name(id, Language::En),
+            format!("Character 0x{id:x}")
+        );
+        assert_eq!(
+            defs_152.get_character_name(id, Language::Ja),
+            format!("キャラクター 0x{id:x}")
+        );
+    }
+
+    // 2.0.0 and 2.0.1 share the 2.0.x numbering (0x48 Crash .. 0x60 Polygon Crash).
+    assert_eq!(defs_200.get_character_name(0x48, Language::En), "Crash");
+    assert_eq!(defs_201.get_character_name(0x48, Language::En), "Crash");
+    assert_eq!(
+        defs_200.get_character_name(0x4d, Language::En),
+        "Polygon Wario"
+    );
+    assert_eq!(
+        defs_200.get_character_name(0x60, Language::En),
+        "Polygon Crash"
+    );
 }
 
 #[test]

@@ -80,6 +80,8 @@ pub enum EventCode {
     SaveData = 0x0e,
     /// `smash64` (fv5+): chunked Smash Remix toggles, CSS debug overrides, and mode globals.
     RemixSettings = 0x0f,
+    /// Core: in-memory ROM patch applied before boot (`docs/RMGR_SPEC.md` §4.7).
+    RomPatch = 0x10,
 }
 
 impl EventCode {
@@ -102,6 +104,7 @@ impl EventCode {
             0x0d => Some(Self::PauseFrame),
             0x0e => Some(Self::SaveData),
             0x0f => Some(Self::RemixSettings),
+            0x10 => Some(Self::RomPatch),
             _ => None,
         }
     }
@@ -161,6 +164,12 @@ pub const PAUSE_FRAME_SIZE: u16 = 14;
 pub const SAVE_DATA_SIZE: u16 = 272;
 /// Payload size of `RemixSettings` (`0x0F`), in bytes.
 pub const REMIX_SETTINGS_SIZE: u16 = 268;
+/// Payload size of `RomPatch` (`0x10`), in bytes (`docs/RMGR_SPEC.md` §4.7).
+pub const ROM_PATCH_SIZE: u16 = 300;
+/// Fixed width of `RomPatch.id`, in bytes.
+pub const ROM_PATCH_ID_WIDTH: usize = 32;
+/// Fixed width of `RomPatch.param`, in bytes.
+pub const ROM_PATCH_PARAM_WIDTH: usize = 256;
 
 /// `SessionSettings.frame_buffer_emulation` value meaning unknown or not applicable.
 pub const FRAME_BUFFER_EMULATION_UNKNOWN: u8 = 0xff;
@@ -221,6 +230,39 @@ impl SaveDataKind {
     /// Controller Pak in port 4 (0-indexed port 3).
     pub const CONTROLLER_PAK_4: u8 = 6;
 }
+
+/// `RomPatch.kind` values (`docs/RMGR_SPEC.md` §4.7).
+#[derive(Debug, Clone, Copy)]
+pub struct RomPatchKind;
+
+impl RomPatchKind {
+    /// Small emulator game fix.
+    pub const GAME_FIX: u8 = 1;
+    /// Host-selected game option pack.
+    pub const GAME_OPTION: u8 = 2;
+}
+
+/// Known `RomPatch.fix_number` values for `kind == RomPatchKind::GAME_FIX` (`docs/RMGR_SPEC.md` §4.7).
+#[derive(Debug, Clone, Copy)]
+pub struct GameFixNumber;
+
+impl GameFixNumber {
+    /// Smash 64 VS CSS controller-search bounds fix (no effect during a match).
+    pub const CSS_CONTROLLER_SEARCH: u8 = 0;
+    /// Smash Remix 2.0.1 DK/Marina cargo pick-up damage stale-value fix.
+    pub const REMIX_CARGO_PICKUP_DAMAGE: u8 = 1;
+    /// Smash Remix 2.0.1 Japanese character and Shield Stun: Japanese parity fix.
+    pub const REMIX_JAPANESE_PARITY: u8 = 2;
+}
+
+/// Spec §4.7 64-bit FNV-1a hash of game fix `0` on all recognized builds except vanilla JP.
+pub const GAME_FIX_0_HASH_DEFAULT: u64 = 0x9e71_5e6b_e0cb_a88c;
+/// Spec §4.7 64-bit FNV-1a hash of game fix `0` on vanilla JP (`Super Smash Bros. (J) [!]`).
+pub const GAME_FIX_0_HASH_VANILLA_JP: u64 = 0xfeac_955e_ed35_27f7;
+/// Spec §4.7 64-bit FNV-1a hash of game fix `1` on `SmashRemix2.0.1`.
+pub const GAME_FIX_1_HASH_REMIX_2_0_1: u64 = 0xb88d_4079_c743_78cb;
+/// Spec §4.7 64-bit FNV-1a hash of game fix `2` on `SmashRemix2.0.1`.
+pub const GAME_FIX_2_HASH_REMIX_2_0_1: u64 = 0x5033_ac26_e99b_921c;
 
 /// `RemixSettings` table kind identifiers.
 #[derive(Debug, Clone, Copy)]

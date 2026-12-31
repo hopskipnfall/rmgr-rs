@@ -19,6 +19,8 @@ pub struct GoodName;
 
 impl GoodName {
     pub const SMASH_REMIX_2_0_1: &'static str = "SmashRemix2.0.1";
+    pub const SMASH_REMIX_2_0_0: &'static str = "SmashRemix2.0.0";
+    pub const SMASH_REMIX_1_5_2: &'static str = "SmashRemix1.5.2";
     pub const SUPER_SMASH_BROS_U: &'static str = "Super Smash Bros. (U) [!]";
     pub const SUPER_SMASH_BROS_J: &'static str =
         "Nintendo All-Star! Dairantou Smash Brothers (J) [!]";
@@ -44,12 +46,22 @@ pub struct RecognizedRom {
     pub description: &'static str,
 }
 
-/// The four ROM builds recognized by the RMG-K recorder by MD5.
-pub const RECOGNIZED_ROMS: [RecognizedRom; 4] = [
+/// The six ROM builds recognized by the RMG-K recorder by MD5.
+pub const RECOGNIZED_ROMS: [RecognizedRom; 6] = [
     RecognizedRom {
         md5: "2b2d6b295106c54216b7fc7a2f14346e",
         good_name: GoodName::SMASH_REMIX_2_0_1,
         description: "Smash Remix 2.0.1",
+    },
+    RecognizedRom {
+        md5: "43571020fa5ddb138bbd7f64a8c9c0d4",
+        good_name: GoodName::SMASH_REMIX_2_0_0,
+        description: "Smash Remix 2.0.0",
+    },
+    RecognizedRom {
+        md5: "18ec45dd6c723aab1f2d6577c68164f2",
+        good_name: GoodName::SMASH_REMIX_1_5_2,
+        description: "Smash Remix 1.5.2",
     },
     RecognizedRom {
         md5: "f7c52568a31aadf26e14dc2b6416b2ed",
@@ -1492,6 +1504,10 @@ fn lookup_u16(table: &[(u16, &'static str)], id: u16) -> Option<&'static str> {
 }
 
 /// Returns the display name for `character_id` in `lang` (falling back to `"Character 0x..."`).
+///
+/// Uses the Smash Remix 2.0.0/2.0.1 numbering. For `SmashRemix1.5.2`, where polygon IDs
+/// `0x48..=0x59` are shifted five earlier than 2.0.x (`docs/RMGR_SPEC.md` §8.1), use
+/// [`get_character_name_for_rom`] or [`GameDefinitions::get_character_name`].
 #[must_use]
 pub fn get_character_name(id: u8, lang: Language) -> Cow<'static, str> {
     let table = match lang {
@@ -1501,11 +1517,35 @@ pub fn get_character_name(id: u8, lang: Language) -> Cow<'static, str> {
     if let Some(name) = lookup_u8(table, id) {
         Cow::Borrowed(name)
     } else {
-        match lang {
-            Language::En => Cow::Owned(format!("Character 0x{id:x}")),
-            Language::Ja => Cow::Owned(format!("キャラクター 0x{id:x}")),
+        unknown_character_name(id, lang)
+    }
+}
+
+fn unknown_character_name(id: u8, lang: Language) -> Cow<'static, str> {
+    match lang {
+        Language::En => Cow::Owned(format!("Character 0x{id:x}")),
+        Language::Ja => Cow::Owned(format!("キャラクター 0x{id:x}")),
+    }
+}
+
+/// Returns the display name for `character_id` in `lang`, applying the `SmashRemix1.5.2`
+/// character numbering (`0x48..=0x59` mapped to `0x4D..=0x5E`, `0x5A..=0x60` unknown;
+/// `docs/RMGR_SPEC.md` §8.1) when `good_name` is `Some(GoodName::SMASH_REMIX_1_5_2)`.
+#[must_use]
+pub fn get_character_name_for_rom(
+    id: u8,
+    lang: Language,
+    good_name: Option<&str>,
+) -> Cow<'static, str> {
+    if good_name == Some(GoodName::SMASH_REMIX_1_5_2) {
+        if id >= 0x5a {
+            return unknown_character_name(id, lang);
+        }
+        if id >= 0x48 {
+            return get_character_name(id + 5, lang);
         }
     }
+    get_character_name(id, lang)
 }
 
 fn is_te_good_name(good_name: Option<&str>) -> bool {
@@ -1906,10 +1946,10 @@ pub struct GameDefinitions {
 }
 
 impl GameDefinitions {
-    /// Returns character name in `lang`.
+    /// Returns character name in `lang`, reflecting `SmashRemix1.5.2`'s shifted polygon IDs (`0x48..=0x59`).
     #[must_use]
     pub fn get_character_name(&self, id: u8, lang: Language) -> Cow<'static, str> {
-        get_character_name(id, lang)
+        get_character_name_for_rom(id, lang, Some(&self.good_name))
     }
 
     /// Returns stage name in `lang`, reflecting 19XXTE's `0x0E` "Battlefield" override.

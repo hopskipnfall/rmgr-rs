@@ -1465,6 +1465,23 @@ fn parse_match_metadata_and_readers_match_full_parse_and_stop_early() {
         kind: SaveDataKind::SRAM,
         data: vec![0x5A; 1500],
     }];
+    serializable.rom_patches = vec![
+        rmgr::RomPatch {
+            kind: rmgr::RomPatchKind::GAME_FIX,
+            fix_number: rmgr::GameFixNumber::CSS_CONTROLLER_SEARCH,
+            hash: rmgr::GAME_FIX_0_HASH_DEFAULT,
+            id: String::new(),
+            param: String::new(),
+        },
+        rmgr::RomPatch {
+            kind: rmgr::RomPatchKind::GAME_OPTION,
+            fix_number: 0,
+            hash: 0x1122_3344_5566_7788,
+            id: "j-gameplay".to_string(),
+            param: "share-code-123".to_string(),
+        },
+    ];
+    serializable.has_rom_patch_data = Some(true);
     serializable.remix_settings = Some(RemixSettingsData {
         toggles: Some(vec![1, 2, 3, 4]),
         toggles_capture_source: Some(1),
@@ -1533,6 +1550,10 @@ fn parse_match_metadata_and_readers_match_full_parse_and_stop_early() {
         meta.malformed_save_data_kinds,
         full.malformed_save_data_kinds
     );
+    assert_eq!(meta.rom_patches, full.rom_patches);
+    assert_eq!(meta.has_rom_patch_data, full.has_rom_patch_data);
+    assert_eq!(meta.rom_patches.len(), 2);
+    assert!(meta.has_rom_patch_data);
     assert_eq!(meta.match_settings, full.match_settings);
     assert_eq!(meta.remix_settings, full.remix_settings);
     assert_eq!(meta.has_remix_settings, full.has_remix_settings);
@@ -1598,5 +1619,279 @@ fn reader_parsers_reject_truncated_and_malformed_inputs() {
     assert!(matches!(
         parse_match_metadata_from_reader(empty_stream_file.as_slice()),
         Err(ReplayError::EmptyEventStream)
+    ));
+}
+
+#[test]
+fn rom_patch_wire_layout_round_trip_and_validation() {
+    use rmgr::{
+        inflate, parse_match_metadata, EventCode, GameFixNumber, RomPatch, RomPatchKind,
+        GAME_FIX_0_HASH_DEFAULT, GAME_FIX_1_HASH_REMIX_2_0_1, ROM_PATCH_ID_WIDTH,
+        ROM_PATCH_PARAM_WIDTH, ROM_PATCH_SIZE, V7_HEADER_SIZE,
+    };
+
+    // 1. Exact spec §4.7 wire layout (300-byte payload, placed after SaveData and before MatchSettings)
+    let fix0 = RomPatch {
+        kind: RomPatchKind::GAME_FIX,
+        fix_number: GameFixNumber::CSS_CONTROLLER_SEARCH,
+        hash: GAME_FIX_0_HASH_DEFAULT,
+        id: String::new(),
+        param: String::new(),
+    };
+    let fix1 = RomPatch {
+        kind: RomPatchKind::GAME_FIX,
+        fix_number: GameFixNumber::REMIX_CARGO_PICKUP_DAMAGE,
+        hash: GAME_FIX_1_HASH_REMIX_2_0_1,
+        id: String::new(),
+        param: String::new(),
+    };
+    let full_id = "a".repeat(ROM_PATCH_ID_WIDTH);
+    let full_param = "p".repeat(ROM_PATCH_PARAM_WIDTH);
+    let option_patch = RomPatch {
+        kind: RomPatchKind::GAME_OPTION,
+        fix_number: 0,
+        hash: 0x0123_4567_89ab_cdef,
+        id: full_id.clone(),
+        param: full_param.clone(),
+    };
+    let reserved_patch = RomPatch {
+        kind: 99,
+        fix_number: 7,
+        hash: 0xfedc_ba98_7654_3210,
+        id: "future-日本語".to_string(),
+        param: "v1".to_string(),
+    };
+
+    let mut r = make_replay();
+    r.save_data = vec![SaveDataGroup {
+        frame: 0,
+        kind: SaveDataKind::SRAM,
+        data: vec![0xaa; 16],
+    }];
+    r.rom_patches = vec![
+        fix0.clone(),
+        fix1.clone(),
+        option_patch.clone(),
+        reserved_patch.clone(),
+    ];
+    r.has_rom_patch_data = Some(true);
+
+    let encoded = serialize_replay(&r).unwrap();
+    let parsed = parse_replay(&encoded).unwrap();
+    assert!(parsed.has_rom_patch_data);
+    assert_eq!(parsed.rom_patches, r.rom_patches);
+
+    // Check exact wire bytes inside the decompressed event stream:
+    // EventPayloads declares 0x10 = 300, and RomPatch events come after SaveData (0x0E)
+    // and before MatchSettings (0x08).
+    let raw_stream = inflate(&encoded[V7_HEADER_SIZE..]).unwrap();
+    assert_eq!(raw_stream[0], EventCode::EventPayloads.as_u8());
+    let ep_count = usize::from(raw_stream[1]);
+    let mut pos = 2usize;
+    let mut sizes = std::collections::BTreeMap::new();
+    for _ in 0..ep_count {
+        let code = raw_stream[pos];
+        let size = u16::from_le_bytes([raw_stream[pos + 1], raw_stream[pos + 2]]);
+        sizes.insert(code, size);
+        pos += 3;
+    }
+    assert_eq!(
+        sizes.get(&EventCode::RomPatch.as_u8()),
+        Some(&ROM_PATCH_SIZE)
+    );
+
+    // Walk preamble events to verify exact placement and byte-for-byte payload of option_patch.
+    let mut event_order = Vec::new();
+    let mut rom_patch_payloads = Vec::new();
+    while pos < raw_stream.len() {
+        let code = raw_stream[pos];
+        pos += 1;
+        let size = usize::from(*sizes.get(&code).unwrap());
+        let payload = &raw_stream[pos..pos + size];
+        pos += size;
+        if code == EventCode::InputFrame.as_u8() {
+            break;
+        }
+        event_order.push(code);
+        if code == EventCode::RomPatch.as_u8() {
+            rom_patch_payloads.push(payload);
+        }
+    }
+    assert_eq!(
+        event_order,
+        vec![
+            EventCode::MatchStart.as_u8(),
+            EventCode::SaveData.as_u8(),
+            EventCode::RomPatch.as_u8(),
+            EventCode::RomPatch.as_u8(),
+            EventCode::RomPatch.as_u8(),
+            EventCode::RomPatch.as_u8(),
+            EventCode::MatchSettings.as_u8(),
+        ]
+    );
+    assert_eq!(rom_patch_payloads.len(), 4);
+    let opt_wire = rom_patch_payloads[2];
+    assert_eq!(opt_wire.len(), 300);
+    assert_eq!(opt_wire[0], RomPatchKind::GAME_OPTION);
+    assert_eq!(opt_wire[1], 0);
+    assert_eq!(&opt_wire[2..4], &[0, 0]);
+    assert_eq!(&opt_wire[4..12], &0x0123_4567_89ab_cdefu64.to_le_bytes());
+    assert_eq!(&opt_wire[12..44], full_id.as_bytes());
+    assert_eq!(&opt_wire[44..300], full_param.as_bytes());
+
+    // Round-trip through to_serializable() preserves rom_patches and has_rom_patch_data.
+    let resaved = serialize_replay(&parsed.to_serializable()).unwrap();
+    let reparsed = parse_replay(&resaved).unwrap();
+    assert!(reparsed.has_rom_patch_data);
+    assert_eq!(reparsed.rom_patches, r.rom_patches);
+
+    // Declared 0x10 with zero events ("not patched") vs undeclared ("unknown").
+    let mut unpatched = make_core_only_replay();
+    unpatched.has_rom_patch_data = Some(true);
+    let unpatched_bytes = serialize_replay(&unpatched).unwrap();
+    let unpatched_parsed = parse_replay(&unpatched_bytes).unwrap();
+    assert!(unpatched_parsed.has_rom_patch_data);
+    assert!(unpatched_parsed.rom_patches.is_empty());
+    let unpatched_meta = parse_match_metadata(&unpatched_bytes).unwrap();
+    assert!(unpatched_meta.has_rom_patch_data);
+    assert!(unpatched_meta.rom_patches.is_empty());
+
+    let core_no_0x10 = make_core_only_replay();
+    let core_no_0x10_bytes = serialize_replay(&core_no_0x10).unwrap();
+    let core_no_0x10_parsed = parse_replay(&core_no_0x10_bytes).unwrap();
+    assert!(!core_no_0x10_parsed.has_rom_patch_data);
+    assert!(core_no_0x10_parsed.rom_patches.is_empty());
+
+    // Core-only replay with RomPatch round-trips cleanly.
+    let mut core_patched = make_core_only_replay();
+    core_patched.rom_patches = vec![fix0.clone()];
+    let core_patched_bytes = serialize_replay(&core_patched).unwrap();
+    let core_patched_parsed = parse_replay(&core_patched_bytes).unwrap();
+    assert!(core_patched_parsed.has_rom_patch_data);
+    assert_eq!(core_patched_parsed.rom_patches, vec![fix0.clone()]);
+    assert_eq!(
+        parse_match_metadata(&core_patched_bytes)
+            .unwrap()
+            .rom_patches,
+        vec![fix0.clone()]
+    );
+
+    // Forward-compat (> 300B) succeeds and skips trailing bytes; truncated (< 300B) fails.
+    let mut oversized = RawSpecWriter::new();
+    oversized.u8(0x01);
+    oversized.u8(4);
+    oversized.u8(0x02);
+    oversized.u16(132);
+    oversized.u8(0x10);
+    oversized.u16(308);
+    oversized.u8(0x03);
+    oversized.u16(9);
+    oversized.u8(0x05);
+    oversized.u16(5);
+    oversized.bytes(&minimal_match_start_event_bytes());
+    oversized.u8(0x10);
+    oversized.u8(RomPatchKind::GAME_FIX);
+    oversized.u8(GameFixNumber::CSS_CONTROLLER_SEARCH);
+    oversized.zeros(2);
+    oversized.u64(GAME_FIX_0_HASH_DEFAULT);
+    oversized.zeros(32);
+    oversized.zeros(256);
+    oversized.bytes(&[0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4]); // 8 future bytes
+    oversized.u8(0x05);
+    oversized.i32(0);
+    oversized.u8(1);
+    let oversized_file = build_raw_v6_file(&oversized.buf, "", Some(0), Some("Core"), None);
+    let oversized_parsed = parse_replay(&oversized_file).unwrap();
+    assert!(oversized_parsed.has_rom_patch_data);
+    assert_eq!(oversized_parsed.rom_patches, vec![fix0.clone()]);
+    assert_eq!(
+        parse_match_metadata(&oversized_file).unwrap().rom_patches,
+        vec![fix0.clone()]
+    );
+
+    let mut truncated = RawSpecWriter::new();
+    truncated.u8(0x01);
+    truncated.u8(3);
+    truncated.u8(0x02);
+    truncated.u16(132);
+    truncated.u8(0x10);
+    truncated.u16(299); // 1 byte too short
+    truncated.u8(0x05);
+    truncated.u16(5);
+    truncated.bytes(&minimal_match_start_event_bytes());
+    truncated.u8(0x10);
+    truncated.zeros(299);
+    truncated.u8(0x05);
+    truncated.i32(0);
+    truncated.u8(1);
+    let truncated_file = build_raw_v6_file(&truncated.buf, "", Some(0), Some("Core"), None);
+    assert!(matches!(
+        parse_replay(&truncated_file),
+        Err(ReplayError::MalformedStream(_))
+    ));
+    assert!(matches!(
+        parse_match_metadata(&truncated_file),
+        Err(ReplayError::MalformedStream(_))
+    ));
+
+    // Serializer validation errors
+    let mut bad_flag = make_core_only_replay();
+    bad_flag.has_rom_patch_data = Some(false);
+    bad_flag.rom_patches = vec![fix0];
+    assert!(matches!(
+        serialize_replay(&bad_flag),
+        Err(ReplayError::Serialization(_))
+    ));
+
+    let mut overlong_id = make_core_only_replay();
+    overlong_id.rom_patches = vec![RomPatch {
+        kind: RomPatchKind::GAME_OPTION,
+        fix_number: 0,
+        hash: 1,
+        id: "x".repeat(ROM_PATCH_ID_WIDTH + 1),
+        param: String::new(),
+    }];
+    assert!(matches!(
+        serialize_replay(&overlong_id),
+        Err(ReplayError::Serialization(_))
+    ));
+
+    let mut overlong_param = make_core_only_replay();
+    overlong_param.rom_patches = vec![RomPatch {
+        kind: RomPatchKind::GAME_OPTION,
+        fix_number: 0,
+        hash: 1,
+        id: "opt".to_string(),
+        param: "x".repeat(ROM_PATCH_PARAM_WIDTH + 1),
+    }];
+    assert!(matches!(
+        serialize_replay(&overlong_param),
+        Err(ReplayError::Serialization(_))
+    ));
+
+    let mut nul_id = make_core_only_replay();
+    nul_id.rom_patches = vec![RomPatch {
+        kind: RomPatchKind::GAME_OPTION,
+        fix_number: 0,
+        hash: 1,
+        id: "bad\0id".to_string(),
+        param: String::new(),
+    }];
+    assert!(matches!(
+        serialize_replay(&nul_id),
+        Err(ReplayError::Serialization(_))
+    ));
+
+    let mut nul_param = make_core_only_replay();
+    nul_param.rom_patches = vec![RomPatch {
+        kind: RomPatchKind::GAME_OPTION,
+        fix_number: 0,
+        hash: 1,
+        id: "opt".to_string(),
+        param: "bad\0param".to_string(),
+    }];
+    assert!(matches!(
+        serialize_replay(&nul_param),
+        Err(ReplayError::Serialization(_))
     ));
 }

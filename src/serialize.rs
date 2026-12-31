@@ -12,17 +12,17 @@ use crate::constants::{
     MAGIC, MATCH_END_SIZE, MATCH_RESULT_SIZE, MATCH_SETTINGS_SIZE_FAMILY_V4,
     MATCH_SETTINGS_SIZE_FAMILY_V5, MATCH_SETTINGS_SIZE_FAMILY_V6, MATCH_START_SIZE,
     PAUSE_FRAME_SIZE, PLAYER_NAME_WIDTH, PLUGIN_ID_WIDTH, REMIX_SETTINGS_CHUNK_ELEMENTS,
-    REMIX_SETTINGS_SIZE, RNG_SEED_SIZE, SAVE_DATA_CHUNK_BYTES, SAVE_DATA_SIZE,
-    SESSION_SETTINGS_SIZE, SESSION_SETTINGS_SIZE_FAMILY_V7, SMASH_64_FAMILY,
-    SMASH_64_FAMILY_VERSION, STAGE_HAZARD_UPDATE_SIZE, STATE_FRAME_SIZE, V6_FORMAT_VERSION,
-    V7_HEADER_SIZE,
+    REMIX_SETTINGS_SIZE, RNG_SEED_SIZE, ROM_PATCH_ID_WIDTH, ROM_PATCH_PARAM_WIDTH, ROM_PATCH_SIZE,
+    SAVE_DATA_CHUNK_BYTES, SAVE_DATA_SIZE, SESSION_SETTINGS_SIZE, SESSION_SETTINGS_SIZE_FAMILY_V7,
+    SMASH_64_FAMILY, SMASH_64_FAMILY_VERSION, STAGE_HAZARD_UPDATE_SIZE, STATE_FRAME_SIZE,
+    V6_FORMAT_VERSION, V7_HEADER_SIZE,
 };
 use crate::error::ReplayError;
 use crate::input::{ControllerInput, InputKind};
 use crate::types::{
     CheatCode, Frame, ItemUpdate, MatchEnd, MatchResult, MatchSettings, MatchStart, PauseFrame,
-    PauseSpan, PortIndex, RemixSettingsData, SaveDataGroup, SerializableReplay, SessionSettings,
-    StateFrame,
+    PauseSpan, PortIndex, RemixSettingsData, RomPatch, SaveDataGroup, SerializableReplay,
+    SessionSettings, StateFrame,
 };
 
 /// Serializes a [`SerializableReplay`] into a complete `.rmgr` binary buffer.
@@ -115,6 +115,14 @@ pub fn serialize_replay(replay: &SerializableReplay) -> Result<Vec<u8>, ReplayEr
     let include_save_data = replay.has_save_data == Some(true)
         || has_save_data_groups
         || (session_settings.is_some() && !is_legacy_session_settings);
+
+    let has_rom_patches = !replay.rom_patches.is_empty();
+    if replay.has_rom_patch_data == Some(false) && has_rom_patches {
+        return Err(ReplayError::Serialization(
+            "cannot set has_rom_patch_data to false when rom_patches is non-empty".to_string(),
+        ));
+    }
+    let include_rom_patch = replay.has_rom_patch_data == Some(true) || has_rom_patches;
 
     let has_remix_settings_obj = replay.remix_settings.is_some();
 
@@ -268,6 +276,7 @@ pub fn serialize_replay(replay: &SerializableReplay) -> Result<Vec<u8>, ReplayEr
             extended_session_settings,
             include_cheat_code,
             include_save_data,
+            include_rom_patch,
         },
     );
     write_match_start(&mut event_stream, &replay.match_start);
@@ -280,6 +289,9 @@ pub fn serialize_replay(replay: &SerializableReplay) -> Result<Vec<u8>, ReplayEr
     }
     for group in &replay.save_data {
         write_save_data_group(&mut event_stream, group)?;
+    }
+    for patch in &replay.rom_patches {
+        write_rom_patch(&mut event_stream, patch)?;
     }
     if is_smash64 {
         if let Some(ms) = &replay.match_settings {
@@ -412,6 +424,7 @@ struct EventPayloadsOptions {
     extended_session_settings: bool,
     include_cheat_code: bool,
     include_save_data: bool,
+    include_rom_patch: bool,
 }
 
 fn write_event_payloads(w: &mut BinaryWriter, options: EventPayloadsOptions) {
@@ -433,6 +446,9 @@ fn write_event_payloads(w: &mut BinaryWriter, options: EventPayloadsOptions) {
     }
     if options.include_save_data {
         entries.push((EventCode::SaveData, SAVE_DATA_SIZE));
+    }
+    if options.include_rom_patch {
+        entries.push((EventCode::RomPatch, ROM_PATCH_SIZE));
     }
     if options.is_smash64 {
         let item_size = if options.family_version >= 7 {
@@ -584,6 +600,42 @@ fn write_save_data_group(w: &mut BinaryWriter, group: &SaveDataGroup) -> Result<
         w.write_bytes(slice);
         w.write_zeros(SAVE_DATA_CHUNK_BYTES - slice.len());
     }
+    Ok(())
+}
+
+fn write_rom_patch(w: &mut BinaryWriter, patch: &RomPatch) -> Result<(), ReplayError> {
+    if patch.id.contains('\0') {
+        return Err(ReplayError::Serialization(format!(
+            "invalid RomPatch.id ({:?}): must not contain NUL",
+            patch.id
+        )));
+    }
+    if patch.id.len() > ROM_PATCH_ID_WIDTH {
+        return Err(ReplayError::Serialization(format!(
+            "invalid RomPatch.id ({:?}): {} UTF-8 bytes exceeds {ROM_PATCH_ID_WIDTH}-byte limit",
+            patch.id,
+            patch.id.len()
+        )));
+    }
+    if patch.param.contains('\0') {
+        return Err(ReplayError::Serialization(format!(
+            "invalid RomPatch.param ({:?}): must not contain NUL",
+            patch.param
+        )));
+    }
+    if patch.param.len() > ROM_PATCH_PARAM_WIDTH {
+        return Err(ReplayError::Serialization(format!(
+            "invalid RomPatch.param: {} UTF-8 bytes exceeds {ROM_PATCH_PARAM_WIDTH}-byte limit",
+            patch.param.len()
+        )));
+    }
+    w.write_u8(EventCode::RomPatch.as_u8());
+    w.write_u8(patch.kind);
+    w.write_u8(patch.fix_number);
+    w.write_zeros(2);
+    w.write_u64(patch.hash);
+    w.write_fixed_string(&patch.id, ROM_PATCH_ID_WIDTH);
+    w.write_fixed_string(&patch.param, ROM_PATCH_PARAM_WIDTH);
     Ok(())
 }
 
