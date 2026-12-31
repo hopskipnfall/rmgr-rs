@@ -2,20 +2,21 @@ use rmgr::lookups::{
     get_action_state_name, get_character_action_state_names, get_character_family,
     get_character_group, get_character_name, get_character_name_for_rom, get_game_definitions,
     get_item_kind_name, get_recognized_rom_by_good_name, get_recognized_rom_by_md5,
-    get_remix_setting_value_name, get_stage_name, is_attack_state, is_captain_falcon_character,
-    is_capture_state, is_crouch_state, is_damage_state, is_dead_or_respawning_state, is_dead_state,
-    is_donkey_kong_character, is_down_bound_state, is_down_state, is_electric_hit_state,
-    is_fox_character, is_get_up_attack_state, is_grab_state, is_heavy_landing_state,
-    is_jigglypuff_character, is_jp_original_12, is_jump_squat_state, is_jump_state,
-    is_kirby_character, is_landing_state, is_ledge_grab_state, is_ledge_state, is_link_character,
-    is_luigi_character, is_mario_character, is_na_original_12, is_ness_character,
-    is_pikachu_character, is_prone_state, is_respawn_state, is_roll_forward_state, is_roll_state,
-    is_samus_character, is_shield_break_state, is_shield_state, is_shield_stun_state,
-    is_tech_roll_state, is_tech_state, is_tumble_state, is_yoshi_character, team_color_for_team,
-    ActionStateId, CharacterFamily, CharacterGroup, CharacterId, GoodName, ITKind, ItemLinkId,
-    Language, StageId, WPKind, ACTION_STATE_NAMES, ACTION_STATE_NAMES_JA, CHARACTER_NAMES,
-    CHARACTER_NAMES_JA, IT_KIND_NAMES, JP_ORIGINAL_12_IDS, NA_ORIGINAL_12_IDS, RECOGNIZED_ROMS,
-    STAGE_NAMES, STAGE_NAMES_JA, TEAM_COLOR_NAMES, TEAM_NAMES, WP_KIND_NAMES,
+    get_remix_setting_value_name, get_remix_setting_value_name_for_rom, get_stage_name,
+    is_attack_state, is_captain_falcon_character, is_capture_state, is_crouch_state,
+    is_damage_state, is_dead_or_respawning_state, is_dead_state, is_donkey_kong_character,
+    is_down_bound_state, is_down_state, is_electric_hit_state, is_fox_character,
+    is_get_up_attack_state, is_grab_state, is_heavy_landing_state, is_jigglypuff_character,
+    is_jp_original_12, is_jump_squat_state, is_jump_state, is_kirby_character, is_landing_state,
+    is_ledge_grab_state, is_ledge_state, is_link_character, is_luigi_character, is_mario_character,
+    is_na_original_12, is_ness_character, is_pikachu_character, is_prone_state, is_respawn_state,
+    is_roll_forward_state, is_roll_state, is_samus_character, is_shield_break_state,
+    is_shield_state, is_shield_stun_state, is_tech_roll_state, is_tech_state, is_tumble_state,
+    is_yoshi_character, team_color_for_team, ActionStateId, CharacterFamily, CharacterGroup,
+    CharacterId, GoodName, ITKind, ItemLinkId, Language, StageId, WPKind, ACTION_STATE_NAMES,
+    ACTION_STATE_NAMES_JA, CHARACTER_NAMES, CHARACTER_NAMES_JA, IT_KIND_NAMES, JP_ORIGINAL_12_IDS,
+    NA_ORIGINAL_12_IDS, RECOGNIZED_ROMS, STAGE_NAMES, STAGE_NAMES_JA, TEAM_COLOR_NAMES, TEAM_NAMES,
+    WP_KIND_NAMES,
 };
 
 fn assert_strictly_sorted<K: Ord + std::fmt::Debug>(pairs: &[(K, &str)], name: &str) {
@@ -458,5 +459,63 @@ fn item_team_and_remix_setting_lookups() {
     assert_eq!(
         get_remix_setting_value_name("unknown_field", 0),
         "unknown_field 0"
+    );
+
+    // Build-aware Remix setting value names (spec §5.1.1)
+    assert_eq!(
+        get_remix_setting_value_name_for_rom(
+            "punishFailedZCancel",
+            9,
+            Some(GoodName::SMASH_REMIX_2_0_1)
+        ),
+        "Sleep"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom(
+            "punishFailedZCancel",
+            9,
+            Some(GoodName::SMASH_REMIX_2_0_0)
+        ),
+        "Random"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom(
+            "punish_failed_z_cancel",
+            10,
+            Some(GoodName::SMASH_REMIX_2_0_0)
+        ),
+        "punish_failed_z_cancel 10"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom(
+            "punish_failed_z_cancel",
+            9,
+            Some(GoodName::SMASH_REMIX_1_5_2)
+        ),
+        "Random"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom("hitlag", 3, Some(GoodName::SMASH_REMIX_2_0_1)),
+        "Ultimate"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom("hitlag", 3, Some(GoodName::SMASH_REMIX_1_5_2)),
+        "None"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom("hitlag", 4, Some(GoodName::SMASH_REMIX_1_5_2)),
+        "hitlag 4"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom("di", 2, Some(GoodName::SMASH_REMIX_1_5_2)),
+        "di 2"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom("shieldStun", 2, Some(GoodName::SMASH_REMIX_1_5_2)),
+        "shieldStun 2"
+    );
+    assert_eq!(
+        get_remix_setting_value_name_for_rom("chargeSmashes", 2, Some(GoodName::SMASH_REMIX_1_5_2)),
+        "chargeSmashes 2"
     );
 }

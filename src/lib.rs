@@ -4,7 +4,7 @@
 //! Supports reading container format versions 5, 6, and 7 (`file_id`), and reading/writing
 //! `smash64` extension events through `family_version` 7 (including raw inputs, held items
 //! with `holder_port`, 81-byte `SessionSettings`, 100-byte `MatchSettings`, `SaveData`,
-//! `CheatCode`, `PauseFrame`, and `RemixSettings`).
+//! `CheatCode`, `RomPatch`, `PauseFrame`, and `RemixSettings`).
 //!
 //! # Example
 //!

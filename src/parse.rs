@@ -149,8 +149,11 @@ pub fn parse_header_from_reader<R: Read>(mut reader: R) -> Result<ReplayHeader, 
 }
 
 /// Parses the `.rmgr` header and match preamble (`MatchStart`, `SessionSettings`,
-/// initial `CheatCode`s, initial `SaveData`, `MatchSettings`, and `RemixSettings`),
-/// stopping decompression before the first frame event.
+/// initial `CheatCode`s, initial `SaveData`, `RomPatch`es, `MatchSettings`, and
+/// `RemixSettings`), stopping decompression before the first frame event.
+///
+/// Because decompression stops at the first frame event, `RomPatch` events must
+/// appear before frame events (as required by `docs/RMGR_SPEC.md` §4.7).
 ///
 /// Use this (or [`parse_match_metadata_from_reader`]) when indexing or filtering
 /// large directories of replays by player, stage, character, or match settings

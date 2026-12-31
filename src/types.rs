@@ -539,7 +539,9 @@ pub struct MatchMetadata {
     pub save_data: Vec<SaveDataGroup>,
     pub has_save_data: bool,
     pub malformed_save_data_kinds: Vec<u8>,
+    #[cfg_attr(feature = "serde", serde(default))]
     pub rom_patches: Vec<RomPatch>,
+    #[cfg_attr(feature = "serde", serde(default))]
     pub has_rom_patch_data: bool,
     pub match_settings: Option<MatchSettings>,
     pub remix_settings: Option<RemixSettingsData>,
@@ -560,7 +562,9 @@ pub struct Replay {
     pub save_data: Vec<SaveDataGroup>,
     pub has_save_data: bool,
     pub malformed_save_data_kinds: Vec<u8>,
+    #[cfg_attr(feature = "serde", serde(default))]
     pub rom_patches: Vec<RomPatch>,
+    #[cfg_attr(feature = "serde", serde(default))]
     pub has_rom_patch_data: bool,
     pub match_settings: Option<MatchSettings>,
     pub remix_settings: Option<RemixSettingsData>,
@@ -640,7 +644,9 @@ pub struct SerializableReplay {
     pub has_cheat_code_data: Option<bool>,
     pub save_data: Vec<SaveDataGroup>,
     pub has_save_data: Option<bool>,
+    #[cfg_attr(feature = "serde", serde(default))]
     pub rom_patches: Vec<RomPatch>,
+    #[cfg_attr(feature = "serde", serde(default))]
     pub has_rom_patch_data: Option<bool>,
     pub match_settings: Option<MatchSettings>,
     pub input_kind: Option<InputKind>,

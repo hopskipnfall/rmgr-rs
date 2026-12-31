@@ -153,6 +153,7 @@ pub struct ReplayabilityReport {
     pub complete: bool,
     pub reasons: Vec<ReplayabilityReason>,
     /// All `RomPatch` (`0x10`) events recorded in the replay, in stream order (empty if none).
+    #[cfg_attr(feature = "serde", serde(default))]
     pub required_rom_patches: Vec<RomPatch>,
 }
 
@@ -750,16 +751,16 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
         );
     }
 
-    // Verified game_type is per ROM: Timed Stock (3) on Smash Remix 2.0.1,
-    // Stock (2) on vanilla NTSC-J / NTSC-U.
-    if header.good_name == GoodName::SMASH_REMIX_2_0_1 {
+    // Verified game_type is per ROM: Timed Stock (3) on Smash Remix builds,
+    // Stock (2) on vanilla NTSC-J / NTSC-NA.
+    if remix_build_spec(&header.good_name).is_some() {
         if ms.game_type != GAME_TYPE_TIMED_STOCK {
             out.add(
                 ReplayabilityReasonTier::Unknown,
                 ReplayabilityReasonCode::UnverifiedGameType,
                 format!(
-                    "Only Timed Stock (game_type 3) is verified on Smash Remix 2.0.1 (found game_type {}).",
-                    ms.game_type
+                    "Only Timed Stock (game_type 3) is verified on {} (found game_type {}).",
+                    header.good_name, ms.game_type
                 ),
             );
         }
@@ -1012,17 +1013,24 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
             }
         }
 
+        let single_button_toggle_idx = match header.good_name.as_str() {
+            GoodName::SMASH_REMIX_2_0_1 => Some(REMIX_2_0_1_TOGGLE_INDEX.single_button_mode),
+            // SmashRemix2.0.0 omits BlastZone GFX (31) and Japanese Stun/Sleep (36),
+            // shifting Single Button Mode from index 59 to 57 (spec §8.8).
+            GoodName::SMASH_REMIX_2_0_0 => Some(57),
+            _ => None,
+        };
         let single_button_mode = ms
             .gameplay_settings
             .is_some_and(|g| g.single_button_mode != 0)
-            || (header.good_name == GoodName::SMASH_REMIX_2_0_1
-                && view
-                    .remix_settings
+            || single_button_toggle_idx.is_some_and(|idx| {
+                view.remix_settings
                     .and_then(|rs| rs.toggles.as_deref())
-                    .and_then(|toggles| toggles.get(REMIX_2_0_1_TOGGLE_INDEX.single_button_mode))
+                    .and_then(|toggles| toggles.get(idx))
                     .copied()
                     .unwrap_or(0)
-                    != 0);
+                    != 0
+            });
         if single_button_mode {
             out.add(
                 ReplayabilityReasonTier::Unknown,
@@ -1050,7 +1058,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
 /// emulator for exact playback without decompressing the full frame stream.
 ///
 /// Always returns `complete: false`. Runs every header, session, seed,
-/// settings, cheat, save, and Remix check available before frame `0`, but
+/// settings, cheat, save, ROM patch, and Remix check available before frame `0`, but
 /// cannot verify frame/countdown/pause contiguity, detect missing countdowns
 /// or unseated pauses, or see non-frame-0 `CheatCode`/`SaveData` events. Call
 /// [`assess_emulator_replayability`] on a full [`Replay`] for the complete

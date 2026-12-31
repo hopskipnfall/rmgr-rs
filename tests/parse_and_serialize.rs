@@ -1869,6 +1869,33 @@ fn rom_patch_wire_layout_round_trip_and_validation() {
         Err(ReplayError::Serialization(_))
     ));
 
+    // Multi-byte UTF-8 byte-length overflow (11 chars = 33 UTF-8 bytes > 32; 86 chars = 258 bytes > 256)
+    let mut multibyte_id = make_core_only_replay();
+    multibyte_id.rom_patches = vec![RomPatch {
+        kind: RomPatchKind::GAME_OPTION,
+        fix_number: 0,
+        hash: 1,
+        id: "あ".repeat(11),
+        param: String::new(),
+    }];
+    assert!(matches!(
+        serialize_replay(&multibyte_id),
+        Err(ReplayError::Serialization(_))
+    ));
+
+    let mut multibyte_param = make_core_only_replay();
+    multibyte_param.rom_patches = vec![RomPatch {
+        kind: RomPatchKind::GAME_OPTION,
+        fix_number: 0,
+        hash: 1,
+        id: "opt".to_string(),
+        param: "あ".repeat(86),
+    }];
+    assert!(matches!(
+        serialize_replay(&multibyte_param),
+        Err(ReplayError::Serialization(_))
+    ));
+
     let mut nul_id = make_core_only_replay();
     nul_id.rom_patches = vec![RomPatch {
         kind: RomPatchKind::GAME_OPTION,
@@ -1894,4 +1921,51 @@ fn rom_patch_wire_layout_round_trip_and_validation() {
         serialize_replay(&nul_param),
         Err(ReplayError::Serialization(_))
     ));
+
+    // Spec §4.7 / §5.8 literal value cross-check (catches constant typos independently)
+    assert_eq!(ROM_PATCH_SIZE, 300);
+    assert_eq!(ROM_PATCH_ID_WIDTH, 32);
+    assert_eq!(ROM_PATCH_PARAM_WIDTH, 256);
+    assert_eq!(rmgr::GAME_FIX_0_HASH_DEFAULT, 0x9e71_5e6b_e0cb_a88c);
+    assert_eq!(rmgr::GAME_FIX_0_HASH_VANILLA_JP, 0xfeac_955e_ed35_27f7);
+    assert_eq!(rmgr::GAME_FIX_1_HASH_REMIX_2_0_1, 0xb88d_4079_c743_78cb);
+    assert_eq!(rmgr::GAME_FIX_2_HASH_REMIX_2_0_1, 0x5033_ac26_e99b_921c);
+    assert_eq!(rmgr::REMIX_2_0_1_TOGGLE_COUNT, 531);
+    assert_eq!(rmgr::REMIX_2_0_1_SRAM_REVISION, 0x00f7);
+    assert_eq!(rmgr::REMIX_2_0_0_TOGGLE_COUNT, 525);
+    assert_eq!(rmgr::REMIX_2_0_0_SRAM_REVISION, 0x00f5);
+    assert_eq!(rmgr::REMIX_1_5_2_TOGGLE_COUNT, 464);
+    assert_eq!(rmgr::REMIX_1_5_2_SRAM_REVISION, 0x00c2);
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn serde_deserializes_pre_rom_patch_json_using_defaults() {
+    let bytes = serialize_replay(&make_core_only_replay()).unwrap();
+    let replay = parse_replay(&bytes).unwrap();
+    let mut val = serde_json::to_value(&replay).unwrap();
+    let obj = val.as_object_mut().unwrap();
+    obj.remove("rom_patches");
+    obj.remove("has_rom_patch_data");
+    let loaded: rmgr::Replay = serde_json::from_value(val).unwrap();
+    assert!(!loaded.has_rom_patch_data);
+    assert!(loaded.rom_patches.is_empty());
+
+    let meta = rmgr::parse_match_metadata(&bytes).unwrap();
+    let mut meta_val = serde_json::to_value(&meta).unwrap();
+    let meta_obj = meta_val.as_object_mut().unwrap();
+    meta_obj.remove("rom_patches");
+    meta_obj.remove("has_rom_patch_data");
+    let loaded_meta: rmgr::MatchMetadata = serde_json::from_value(meta_val).unwrap();
+    assert!(!loaded_meta.has_rom_patch_data);
+    assert!(loaded_meta.rom_patches.is_empty());
+
+    let report = rmgr::assess_emulator_replayability(&replay);
+    let mut rep_val = serde_json::to_value(&report).unwrap();
+    rep_val
+        .as_object_mut()
+        .unwrap()
+        .remove("required_rom_patches");
+    let loaded_rep: rmgr::ReplayabilityReport = serde_json::from_value(rep_val).unwrap();
+    assert!(loaded_rep.required_rom_patches.is_empty());
 }

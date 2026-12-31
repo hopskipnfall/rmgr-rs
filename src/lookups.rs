@@ -2277,11 +2277,71 @@ fn remix_setting_value_slice(field: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-/// Returns the human-readable name for a Remix Gameplay/Stage setting value
+fn remix_setting_value_slice_for_rom(
+    field: &str,
+    good_name: Option<&str>,
+) -> Option<&'static [&'static str]> {
+    if good_name == Some(GoodName::SMASH_REMIX_2_0_0) {
+        if matches!(field, "punish_failed_z_cancel" | "punishFailedZCancel") {
+            return Some(&[
+                "Off",
+                "7% Damage",
+                "Lava Floor",
+                "Shield-Break",
+                "Instant K.O.",
+                "Force Taunt",
+                "Bury",
+                "Laugh Track",
+                "Egg",
+                "Random",
+            ]);
+        }
+    } else if good_name == Some(GoodName::SMASH_REMIX_1_5_2) {
+        match field {
+            "hitlag" => return Some(&["Normal", "Japanese", "Melee", "None"]),
+            "di" => return Some(&["Normal", "Japanese"]),
+            "shield_stun" | "shieldStun" => return Some(&["Default", "Japanese"]),
+            "punish_failed_z_cancel" | "punishFailedZCancel" => {
+                return Some(&[
+                    "Off",
+                    "7% Damage",
+                    "Lava Floor",
+                    "Shield-Break",
+                    "Instant K.O.",
+                    "Force Taunt",
+                    "Bury",
+                    "Laugh Track",
+                    "Egg",
+                    "Random",
+                ]);
+            }
+            "charge_smashes" | "chargeSmashes" => return Some(&["Off", "On"]),
+            _ => {}
+        }
+    }
+    remix_setting_value_slice(field)
+}
+
+/// Returns the human-readable name for a `SmashRemix2.0.1` Gameplay/Stage setting value
 /// (accepting both Rust snake_case and spec camelCase field names).
+///
+/// For `SmashRemix2.0.0` or `SmashRemix1.5.2`, where some option values differ
+/// (`docs/RMGR_SPEC.md` §5.1.1), use [`get_remix_setting_value_name_for_rom`].
 #[must_use]
 pub fn get_remix_setting_value_name(field: &str, value: u32) -> Cow<'static, str> {
-    if let Some(names) = remix_setting_value_slice(field) {
+    get_remix_setting_value_name_for_rom(field, value, None)
+}
+
+/// Returns the human-readable name for a Remix Gameplay/Stage setting value scoped to
+/// `good_name` (accepting both Rust snake_case and spec camelCase field names;
+/// `docs/RMGR_SPEC.md` §5.1.1).
+#[must_use]
+pub fn get_remix_setting_value_name_for_rom(
+    field: &str,
+    value: u32,
+    good_name: Option<&str>,
+) -> Cow<'static, str> {
+    if let Some(names) = remix_setting_value_slice_for_rom(field, good_name) {
         if let Ok(idx) = usize::try_from(value) {
             if let Some(&name) = names.get(idx) {
                 return Cow::Borrowed(name);
