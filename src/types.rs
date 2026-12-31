@@ -183,6 +183,22 @@ pub struct SaveDataGroup {
     pub data: Vec<u8>,
 }
 
+/// Core event (`0x10`). One ROM patch applied in memory before boot (`docs/RMGR_SPEC.md` §4.7).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RomPatch {
+    /// `1` (`RomPatchKind::GAME_FIX`) or `2` (`RomPatchKind::GAME_OPTION`); other values are reserved.
+    pub kind: u8,
+    /// Fix number for `kind == 1`; `0` for `kind == 2`.
+    pub fix_number: u8,
+    /// 64-bit FNV-1a hash of the applied patches.
+    pub hash: u64,
+    /// Option id for `kind == 2` (up to 32 UTF-8 bytes), empty for `kind == 1`.
+    pub id: String,
+    /// Option choice for `kind == 2` (up to 256 UTF-8 bytes), empty if none or for `kind == 1`.
+    pub param: String,
+}
+
 /// The 31 Gameplay Settings from Smash Remix's `Toggles.asm` (`MatchSettings` offsets `0x24..=0x42`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -523,6 +539,10 @@ pub struct MatchMetadata {
     pub save_data: Vec<SaveDataGroup>,
     pub has_save_data: bool,
     pub malformed_save_data_kinds: Vec<u8>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub rom_patches: Vec<RomPatch>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub has_rom_patch_data: bool,
     pub match_settings: Option<MatchSettings>,
     pub remix_settings: Option<RemixSettingsData>,
     pub has_remix_settings: bool,
@@ -542,6 +562,10 @@ pub struct Replay {
     pub save_data: Vec<SaveDataGroup>,
     pub has_save_data: bool,
     pub malformed_save_data_kinds: Vec<u8>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub rom_patches: Vec<RomPatch>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub has_rom_patch_data: bool,
     pub match_settings: Option<MatchSettings>,
     pub remix_settings: Option<RemixSettingsData>,
     pub has_remix_settings: bool,
@@ -583,6 +607,8 @@ impl Replay {
             has_cheat_code_data: Some(self.has_cheat_code_data),
             save_data: self.save_data,
             has_save_data: Some(self.has_save_data),
+            rom_patches: self.rom_patches,
+            has_rom_patch_data: Some(self.has_rom_patch_data),
             match_settings: self.match_settings,
             input_kind,
             remix_settings: self.remix_settings,
@@ -618,6 +644,10 @@ pub struct SerializableReplay {
     pub has_cheat_code_data: Option<bool>,
     pub save_data: Vec<SaveDataGroup>,
     pub has_save_data: Option<bool>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub rom_patches: Vec<RomPatch>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub has_rom_patch_data: Option<bool>,
     pub match_settings: Option<MatchSettings>,
     pub input_kind: Option<InputKind>,
     pub remix_settings: Option<RemixSettingsData>,

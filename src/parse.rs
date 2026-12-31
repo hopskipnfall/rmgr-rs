@@ -13,9 +13,10 @@ use crate::constants::{
     ITEM_UPDATE_SIZE_WITHOUT_SCALE, MAGIC, MATCH_SETTINGS_SIZE_FAMILY_V1,
     MATCH_SETTINGS_SIZE_FAMILY_V2, MATCH_SETTINGS_SIZE_FAMILY_V3, MATCH_SETTINGS_SIZE_FAMILY_V5,
     MATCH_SETTINGS_SIZE_FAMILY_V6, MIN_READABLE_FORMAT_VERSION, PLAYER_NAME_WIDTH, PLUGIN_ID_WIDTH,
-    REMIX_SETTINGS_CHUNK_ELEMENTS, REMIX_SETTINGS_SIZE, SAVE_DATA_CHUNK_BYTES, SAVE_DATA_SIZE,
-    SESSION_SETTINGS_SIZE, SESSION_SETTINGS_SIZE_FAMILY_V7, SMASH_64_FAMILY,
-    STATE_FRAME_SIZE_SCHEMA_1, V5_HEADER_SIZE, V7_HEADER_SIZE,
+    REMIX_SETTINGS_CHUNK_ELEMENTS, REMIX_SETTINGS_SIZE, ROM_PATCH_ID_WIDTH, ROM_PATCH_PARAM_WIDTH,
+    ROM_PATCH_SIZE, SAVE_DATA_CHUNK_BYTES, SAVE_DATA_SIZE, SESSION_SETTINGS_SIZE,
+    SESSION_SETTINGS_SIZE_FAMILY_V7, SMASH_64_FAMILY, STATE_FRAME_SIZE_SCHEMA_1, V5_HEADER_SIZE,
+    V7_HEADER_SIZE,
 };
 use crate::error::ReplayError;
 use crate::file_id::{FileId, FILE_ID_WIDTH};
@@ -23,7 +24,7 @@ use crate::types::{
     CheatCode, Frame, FramePortData, GameEndReason, HandicapMode, InputFrame, ItemUpdate, MatchEnd,
     MatchMetadata, MatchResult, MatchSettings, MatchStart, PauseFrame, PauseSpan, PausedFrame,
     PortIndex, RemixGameplaySettings, RemixSettingsData, RemixStageSettings, Replay, ReplayHeader,
-    SaveDataGroup, SessionSettings, SlotType, StateFrame, PORT_COUNT,
+    RomPatch, SaveDataGroup, SessionSettings, SlotType, StateFrame, PORT_COUNT,
 };
 
 /// Parses only the fixed-size `.rmgr` header (108 bytes for v5, 136 for v6, 152 for v7)
@@ -148,8 +149,11 @@ pub fn parse_header_from_reader<R: Read>(mut reader: R) -> Result<ReplayHeader, 
 }
 
 /// Parses the `.rmgr` header and match preamble (`MatchStart`, `SessionSettings`,
-/// initial `CheatCode`s, initial `SaveData`, `MatchSettings`, and `RemixSettings`),
-/// stopping decompression before the first frame event.
+/// initial `CheatCode`s, initial `SaveData`, `RomPatch`es, `MatchSettings`, and
+/// `RemixSettings`), stopping decompression before the first frame event.
+///
+/// Because decompression stops at the first frame event, `RomPatch` events must
+/// appear before frame events (as required by `docs/RMGR_SPEC.md` §4.7).
 ///
 /// Use this (or [`parse_match_metadata_from_reader`]) when indexing or filtering
 /// large directories of replays by player, stage, character, or match settings
@@ -199,6 +203,7 @@ pub fn parse_match_metadata_from_reader<R: Read>(
     let is_smash64 = header.game_family == SMASH_64_FAMILY;
     let has_cheat_code_data = declared_sizes[usize::from(EventCode::CheatCode.as_u8())].is_some();
     let has_save_data = declared_sizes[usize::from(EventCode::SaveData.as_u8())].is_some();
+    let has_rom_patch_data = declared_sizes[usize::from(EventCode::RomPatch.as_u8())].is_some();
     let has_pause_data =
         is_smash64 && declared_sizes[usize::from(EventCode::PauseFrame.as_u8())].is_some();
     let has_remix_settings =
@@ -210,6 +215,7 @@ pub fn parse_match_metadata_from_reader<R: Read>(
     let mut match_start: Option<MatchStart> = None;
     let mut session_settings: Option<SessionSettings> = None;
     let mut cheat_codes: Vec<CheatCode> = Vec::new();
+    let mut rom_patches: Vec<RomPatch> = Vec::new();
     let mut match_settings: Option<MatchSettings> = None;
 
     let mut save_assembler = SaveDataAssembler::default();
@@ -285,6 +291,15 @@ pub fn parse_match_metadata_from_reader<R: Read>(
                 )?;
                 save_assembler.push_chunk(chunk);
             }
+            Some(EventCode::RomPatch) => {
+                let size = require_declared_size(&declared_sizes, EventCode::RomPatch, "RomPatch")?;
+                rom_patches.push(read_known_payload_stream(
+                    &mut stream,
+                    &mut payload_buf,
+                    size,
+                    parse_rom_patch,
+                )?);
+            }
             Some(EventCode::MatchSettings) if is_smash64 => {
                 let size = require_declared_size(
                     &declared_sizes,
@@ -351,6 +366,8 @@ pub fn parse_match_metadata_from_reader<R: Read>(
         save_data,
         has_save_data,
         malformed_save_data_kinds,
+        rom_patches,
+        has_rom_patch_data,
         match_settings,
         remix_settings,
         has_remix_settings,
@@ -433,6 +450,7 @@ fn parse_replay_body(header: ReplayHeader, compressed: &[u8]) -> Result<Replay, 
 
     let has_cheat_code_data = declared_sizes[usize::from(EventCode::CheatCode.as_u8())].is_some();
     let has_save_data = declared_sizes[usize::from(EventCode::SaveData.as_u8())].is_some();
+    let has_rom_patch_data = declared_sizes[usize::from(EventCode::RomPatch.as_u8())].is_some();
     let has_pause_data =
         is_smash64 && declared_sizes[usize::from(EventCode::PauseFrame.as_u8())].is_some();
     let has_remix_settings =
@@ -444,6 +462,7 @@ fn parse_replay_body(header: ReplayHeader, compressed: &[u8]) -> Result<Replay, 
     let mut match_start: Option<MatchStart> = None;
     let mut session_settings: Option<SessionSettings> = None;
     let mut cheat_codes: Vec<CheatCode> = Vec::new();
+    let mut rom_patches: Vec<RomPatch> = Vec::new();
     let mut match_settings: Option<MatchSettings> = None;
     let mut match_end: Option<MatchEnd> = None;
     let mut match_result: Option<MatchResult> = None;
@@ -492,6 +511,10 @@ fn parse_replay_body(header: ReplayHeader, compressed: &[u8]) -> Result<Replay, 
                 let size = require_declared_size(&declared_sizes, EventCode::SaveData, "SaveData")?;
                 let chunk = read_known_payload(&mut reader, size, parse_save_data_chunk)?;
                 save_assembler.push_chunk(chunk);
+            }
+            Some(EventCode::RomPatch) => {
+                let size = require_declared_size(&declared_sizes, EventCode::RomPatch, "RomPatch")?;
+                rom_patches.push(read_known_payload(&mut reader, size, parse_rom_patch)?);
             }
             Some(EventCode::InputFrame) => {
                 let size =
@@ -653,6 +676,8 @@ fn parse_replay_body(header: ReplayHeader, compressed: &[u8]) -> Result<Replay, 
         save_data,
         has_save_data,
         malformed_save_data_kinds,
+        rom_patches,
+        has_rom_patch_data,
         match_settings,
         remix_settings,
         has_remix_settings,
@@ -833,6 +858,23 @@ fn parse_cheat_code(reader: &mut BinaryReader<'_>) -> Result<CheatCode, ReplayEr
         cheat_index: reader.read_u16()?,
         address: reader.read_u32()?,
         value: reader.read_u32()?,
+    })
+}
+
+fn parse_rom_patch(reader: &mut BinaryReader<'_>) -> Result<RomPatch, ReplayError> {
+    let _ = ROM_PATCH_SIZE;
+    let kind = reader.read_u8()?;
+    let fix_number = reader.read_u8()?;
+    reader.skip(2)?; // reserved
+    let hash = reader.read_u64()?;
+    let id = reader.read_fixed_string(ROM_PATCH_ID_WIDTH)?;
+    let param = reader.read_fixed_string(ROM_PATCH_PARAM_WIDTH)?;
+    Ok(RomPatch {
+        kind,
+        fix_number,
+        hash,
+        id,
+        param,
     })
 }
 

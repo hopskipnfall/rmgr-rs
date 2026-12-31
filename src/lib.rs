@@ -4,7 +4,7 @@
 //! Supports reading container format versions 5, 6, and 7 (`file_id`), and reading/writing
 //! `smash64` extension events through `family_version` 7 (including raw inputs, held items
 //! with `holder_port`, 81-byte `SessionSettings`, 100-byte `MatchSettings`, `SaveData`,
-//! `CheatCode`, `PauseFrame`, and `RemixSettings`).
+//! `CheatCode`, `RomPatch`, `PauseFrame`, and `RemixSettings`).
 //!
 //! # Example
 //!
@@ -72,7 +72,9 @@ pub use crate::query::{
 pub use crate::remix_settings::{
     get_remix_201_toggle, get_remix_css_debug_menu, get_remix_css_debug_menu_value,
     get_remix_mode_globals, Remix201ToggleIndex, Remix201ToggleKey, RemixToggleSource,
-    REMIX_2_0_1_SRAM_REVISION, REMIX_2_0_1_TOGGLE_COUNT, REMIX_2_0_1_TOGGLE_INDEX,
+    REMIX_1_5_2_SRAM_REVISION, REMIX_1_5_2_TOGGLE_COUNT, REMIX_2_0_0_SRAM_REVISION,
+    REMIX_2_0_0_TOGGLE_COUNT, REMIX_2_0_1_SRAM_REVISION, REMIX_2_0_1_TOGGLE_COUNT,
+    REMIX_2_0_1_TOGGLE_INDEX,
 };
 pub use crate::replayability::{
     assess_emulator_replayability, assess_metadata_replayability, ReplayabilityReason,

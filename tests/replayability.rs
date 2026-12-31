@@ -1,12 +1,16 @@
 use rmgr::{
     assess_emulator_replayability, assess_metadata_replayability, parse_replay, serialize_replay,
-    CharacterId, CheatCode, Frame, FramePortData, GameEndReason, GoodName, HandicapMode,
-    InputFrame, MatchEnd, MatchMetadata, MatchResult, MatchSettings, MatchStart, PauseFrame,
-    PauseSpan, PausedFrame, RemixModeGlobalIndex, RemixSettingsCaptureSource, RemixSettingsData,
-    RemixSettingsKind, Replay, ReplayHeader, ReplayabilityReasonCode, ReplayabilityReasonTier,
-    ReplayabilityStatus, SaveDataGroup, SaveDataKind, SaveSource, SessionSettings, SlotType,
-    StageId, BACKUP_ERROR_HALF_STICK_RANGE, FORMAT_VERSION, REMIX_2_0_1_SRAM_REVISION,
-    REMIX_2_0_1_TOGGLE_COUNT, REMIX_2_0_1_TOGGLE_INDEX, SMASH_64_FAMILY, SMASH_64_FAMILY_VERSION,
+    CharacterId, CheatCode, Frame, FramePortData, GameEndReason, GameFixNumber, GoodName,
+    HandicapMode, InputFrame, MatchEnd, MatchMetadata, MatchResult, MatchSettings, MatchStart,
+    PauseFrame, PauseSpan, PausedFrame, RemixModeGlobalIndex, RemixSettingsCaptureSource,
+    RemixSettingsData, RemixSettingsKind, Replay, ReplayHeader, ReplayabilityReasonCode,
+    ReplayabilityReasonTier, ReplayabilityStatus, RomPatch, RomPatchKind, SaveDataGroup,
+    SaveDataKind, SaveSource, SessionSettings, SlotType, StageId, BACKUP_ERROR_HALF_STICK_RANGE,
+    FORMAT_VERSION, GAME_FIX_0_HASH_DEFAULT, GAME_FIX_0_HASH_VANILLA_JP,
+    GAME_FIX_1_HASH_REMIX_2_0_1, GAME_FIX_2_HASH_REMIX_2_0_1, REMIX_1_5_2_SRAM_REVISION,
+    REMIX_1_5_2_TOGGLE_COUNT, REMIX_2_0_0_SRAM_REVISION, REMIX_2_0_0_TOGGLE_COUNT,
+    REMIX_2_0_1_SRAM_REVISION, REMIX_2_0_1_TOGGLE_COUNT, REMIX_2_0_1_TOGGLE_INDEX, SMASH_64_FAMILY,
+    SMASH_64_FAMILY_VERSION,
 };
 
 fn step_lcg(seed: i32, draws: u16) -> i32 {
@@ -158,6 +162,8 @@ fn make_replayable_vanilla() -> Replay {
         save_data: Vec::new(),
         has_save_data: true,
         malformed_save_data_kinds: Vec::new(),
+        rom_patches: Vec::new(),
+        has_rom_patch_data: false,
         match_settings: Some(MatchSettings {
             stage_id: StageId::DREAM_LAND,
             game_type: 2,
@@ -223,6 +229,8 @@ fn to_metadata(r: &Replay) -> MatchMetadata {
         save_data: r.save_data.clone(),
         has_save_data: r.has_save_data,
         malformed_save_data_kinds: r.malformed_save_data_kinds.clone(),
+        rom_patches: r.rom_patches.clone(),
+        has_rom_patch_data: r.has_rom_patch_data,
         match_settings: r.match_settings.clone(),
         remix_settings: r.remix_settings.clone(),
         has_remix_settings: r.has_remix_settings,
@@ -856,4 +864,266 @@ fn leading_bom_in_rsp_plugin_survives_parse_and_returns_unknown() {
         codes(&report),
         vec![ReplayabilityReasonCode::NonMupenRspPlugin]
     );
+}
+
+fn make_fix(fix_number: u8, hash: u64) -> RomPatch {
+    RomPatch {
+        kind: RomPatchKind::GAME_FIX,
+        fix_number,
+        hash,
+        id: String::new(),
+        param: String::new(),
+    }
+}
+
+#[test]
+fn rom_patch_replayability_rules() {
+    // 1. Pre-0x10 (has_rom_patch_data == false) and declared-empty (has_rom_patch_data == true)
+    //    both stay Replayable with empty required_rom_patches.
+    let mut unpatched = make_replayable_remix();
+    unpatched.has_rom_patch_data = true;
+    let report = assess_emulator_replayability(&unpatched);
+    assert_eq!(report.status, ReplayabilityStatus::Replayable);
+    assert!(report.required_rom_patches.is_empty());
+
+    // 2. Valid fix 0 alone -> Replayable, still listed in required_rom_patches.
+    let fix0_jp = make_fix(
+        GameFixNumber::CSS_CONTROLLER_SEARCH,
+        GAME_FIX_0_HASH_VANILLA_JP,
+    );
+    let mut jp = make_replayable_vanilla();
+    jp.has_rom_patch_data = true;
+    jp.rom_patches = vec![fix0_jp.clone()];
+    let report = assess_emulator_replayability(&jp);
+    assert_eq!(report.status, ReplayabilityStatus::Replayable);
+    assert!(report.reasons.is_empty());
+    assert_eq!(report.required_rom_patches, vec![fix0_jp.clone()]);
+    let meta_report = assess_metadata_replayability(&to_metadata(&jp));
+    assert_eq!(meta_report.status, ReplayabilityStatus::Replayable);
+    assert_eq!(meta_report.required_rom_patches, vec![fix0_jp]);
+
+    let fix0_default = make_fix(
+        GameFixNumber::CSS_CONTROLLER_SEARCH,
+        GAME_FIX_0_HASH_DEFAULT,
+    );
+    let mut remix_fix0 = make_replayable_remix();
+    remix_fix0.has_rom_patch_data = true;
+    remix_fix0.rom_patches = vec![fix0_default.clone()];
+    let report = assess_emulator_replayability(&remix_fix0);
+    assert_eq!(report.status, ReplayabilityStatus::Replayable);
+    assert_eq!(report.required_rom_patches, vec![fix0_default.clone()]);
+
+    // 3. Valid fix 0 + valid fix 1 (and fix 2) on SmashRemix2.0.1 -> Unknown (RequiresRomPatches)
+    //    with all patches in stream order in required_rom_patches.
+    let fix1 = make_fix(
+        GameFixNumber::REMIX_CARGO_PICKUP_DAMAGE,
+        GAME_FIX_1_HASH_REMIX_2_0_1,
+    );
+    let fix2 = make_fix(
+        GameFixNumber::REMIX_JAPANESE_PARITY,
+        GAME_FIX_2_HASH_REMIX_2_0_1,
+    );
+    let mut remix_fixes = make_replayable_remix();
+    remix_fixes.has_rom_patch_data = true;
+    remix_fixes.rom_patches = vec![fix0_default.clone(), fix1.clone(), fix2.clone()];
+    let report = assess_emulator_replayability(&remix_fixes);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::RequiresRomPatches]
+    );
+    assert_eq!(
+        report.required_rom_patches,
+        vec![fix0_default.clone(), fix1.clone(), fix2]
+    );
+    assert_eq!(
+        assess_metadata_replayability(&to_metadata(&remix_fixes)).required_rom_patches,
+        report.required_rom_patches
+    );
+
+    // 4. Contradicting hash on fix 0, fix 1, or fix 2 -> Unsupported (InvalidRomPatch).
+    let mut bad_jp_fix0 = make_replayable_vanilla();
+    bad_jp_fix0.has_rom_patch_data = true;
+    bad_jp_fix0.rom_patches = vec![fix0_default.clone()]; // wrong hash for vanilla JP!
+    let report = assess_emulator_replayability(&bad_jp_fix0);
+    assert_eq!(report.status, ReplayabilityStatus::Unsupported);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::InvalidRomPatch]
+    );
+    assert_eq!(report.required_rom_patches, vec![fix0_default.clone()]);
+
+    let bad_fix1 = make_fix(GameFixNumber::REMIX_CARGO_PICKUP_DAMAGE, 0xdead_beef);
+    let mut remix_bad_fix1 = make_replayable_remix();
+    remix_bad_fix1.has_rom_patch_data = true;
+    remix_bad_fix1.rom_patches = vec![bad_fix1.clone(), fix1.clone()];
+    let report = assess_emulator_replayability(&remix_bad_fix1);
+    assert_eq!(report.status, ReplayabilityStatus::Unsupported);
+    assert_eq!(
+        codes(&report),
+        vec![
+            ReplayabilityReasonCode::InvalidRomPatch,
+            ReplayabilityReasonCode::RequiresRomPatches,
+        ]
+    );
+    assert_eq!(report.required_rom_patches, vec![bad_fix1, fix1.clone()]);
+
+    let bad_fix2 = make_fix(GameFixNumber::REMIX_JAPANESE_PARITY, 0x1234);
+    let mut remix_bad_fix2 = make_replayable_remix();
+    remix_bad_fix2.has_rom_patch_data = true;
+    remix_bad_fix2.rom_patches = vec![bad_fix2];
+    let report = assess_emulator_replayability(&remix_bad_fix2);
+    assert_eq!(report.status, ReplayabilityStatus::Unsupported);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::InvalidRomPatch]
+    );
+
+    // 5. Unknown fix number (>= 3), fix 1 on another ROM, GameOption (kind 2), and reserved kind
+    //    all yield Unknown (RequiresRomPatches), never Unsupported.
+    let future_fix = make_fix(3, 0x1111_2222_3333_4444);
+    let mut remix_future = make_replayable_remix();
+    remix_future.has_rom_patch_data = true;
+    remix_future.rom_patches = vec![future_fix.clone()];
+    let report = assess_emulator_replayability(&remix_future);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::RequiresRomPatches]
+    );
+    assert_eq!(report.required_rom_patches, vec![future_fix]);
+
+    let mut vanilla_with_fix1 = make_replayable_vanilla();
+    vanilla_with_fix1.has_rom_patch_data = true;
+    vanilla_with_fix1.rom_patches = vec![fix1.clone()];
+    let report = assess_emulator_replayability(&vanilla_with_fix1);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::RequiresRomPatches]
+    );
+
+    let option = RomPatch {
+        kind: RomPatchKind::GAME_OPTION,
+        fix_number: 0,
+        hash: 0xabcd_ef01_2345_6789,
+        id: "j-gameplay".into(),
+        param: "custom".into(),
+    };
+    let mut remix_option = make_replayable_remix();
+    remix_option.has_rom_patch_data = true;
+    remix_option.rom_patches = vec![option.clone()];
+    let report = assess_emulator_replayability(&remix_option);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::RequiresRomPatches]
+    );
+    assert_eq!(report.required_rom_patches, vec![option]);
+
+    let reserved = RomPatch {
+        kind: 99,
+        fix_number: 0,
+        hash: 0x5555,
+        id: String::new(),
+        param: String::new(),
+    };
+    let mut remix_reserved = make_replayable_remix();
+    remix_reserved.has_rom_patch_data = true;
+    remix_reserved.rom_patches = vec![reserved.clone()];
+    let report = assess_emulator_replayability(&remix_reserved);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::RequiresRomPatches]
+    );
+    assert_eq!(report.required_rom_patches, vec![reserved]);
+
+    // 6. Fix 0 on unrecognized build -> Unknown (UnrecognizedRom + RequiresRomPatches), not InvalidRomPatch.
+    let mut unknown_rom = make_replayable_vanilla();
+    unknown_rom.header.good_name = "CustomHack1.0".into();
+    unknown_rom.has_rom_patch_data = true;
+    unknown_rom.rom_patches = vec![fix0_default];
+    let report = assess_emulator_replayability(&unknown_rom);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    let c = codes(&report);
+    assert!(c.contains(&ReplayabilityReasonCode::UnrecognizedRom));
+    assert!(c.contains(&ReplayabilityReasonCode::RequiresRomPatches));
+    assert!(!c.contains(&ReplayabilityReasonCode::InvalidRomPatch));
+}
+
+#[test]
+fn smash_remix_2_0_0_and_1_5_2_replayability() {
+    // Valid SmashRemix2.0.0 -> Unknown (UnverifiedRomBuild only)
+    let mut r200 = make_replayable_remix();
+    r200.header.good_name = GoodName::SMASH_REMIX_2_0_0.into();
+    let rs200 = r200.remix_settings.as_mut().unwrap();
+    rs200.toggles = Some(vec![0u32; REMIX_2_0_0_TOGGLE_COUNT]);
+    rs200.mode_globals.as_mut().unwrap()[RemixModeGlobalIndex::SRAM_REVISION] =
+        REMIX_2_0_0_SRAM_REVISION;
+    let report = assess_emulator_replayability(&r200);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::UnverifiedRomBuild]
+    );
+
+    // Valid SmashRemix1.5.2 -> Unknown (UnverifiedRomBuild only)
+    let mut r152 = make_replayable_remix();
+    r152.header.good_name = GoodName::SMASH_REMIX_1_5_2.into();
+    let rs152 = r152.remix_settings.as_mut().unwrap();
+    rs152.toggles = Some(vec![0u32; REMIX_1_5_2_TOGGLE_COUNT]);
+    rs152.mode_globals.as_mut().unwrap()[RemixModeGlobalIndex::SRAM_REVISION] =
+        REMIX_1_5_2_SRAM_REVISION;
+    let report = assess_emulator_replayability(&r152);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert_eq!(
+        codes(&report),
+        vec![ReplayabilityReasonCode::UnverifiedRomBuild]
+    );
+
+    // Wrong SRAM revision or toggle count on 2.0.0 -> Unsupported (MalformedRemixSettings)
+    let mut bad_r200 = make_replayable_remix();
+    bad_r200.header.good_name = GoodName::SMASH_REMIX_2_0_0.into();
+    // Still has 2.0.1's 531 toggles and 0x00F7 revision
+    let report = assess_emulator_replayability(&bad_r200);
+    assert_eq!(report.status, ReplayabilityStatus::Unsupported);
+    assert!(codes(&report).contains(&ReplayabilityReasonCode::MalformedRemixSettings));
+
+    // SmashRemix2.0.0 Single Button Mode toggle lives at index 57 (not 59)
+    let mut r200_sbm = r200.clone();
+    r200_sbm
+        .remix_settings
+        .as_mut()
+        .unwrap()
+        .toggles
+        .as_mut()
+        .unwrap()[57] = 1;
+    let report = assess_emulator_replayability(&r200_sbm);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    assert!(codes(&report).contains(&ReplayabilityReasonCode::UnverifiedRemixInputRewrite));
+
+    // Index 59 on 2.0.0 is Move Staling, NOT Single Button Mode
+    let mut r200_idx59 = r200.clone();
+    r200_idx59
+        .remix_settings
+        .as_mut()
+        .unwrap()
+        .toggles
+        .as_mut()
+        .unwrap()[59] = 1;
+    let report = assess_emulator_replayability(&r200_idx59);
+    assert!(!codes(&report).contains(&ReplayabilityReasonCode::UnverifiedRemixInputRewrite));
+
+    // Non-3 game_type on 2.0.0 / 1.5.2 flags UnverifiedGameType without claiming the build is verified
+    let mut r152_gt2 = r152.clone();
+    r152_gt2.match_settings.as_mut().unwrap().game_type = 2;
+    let report = assess_emulator_replayability(&r152_gt2);
+    assert_eq!(report.status, ReplayabilityStatus::Unknown);
+    let gt_reason = report
+        .reasons
+        .iter()
+        .find(|r| r.code == ReplayabilityReasonCode::UnverifiedGameType)
+        .expect("expected UnverifiedGameType");
+    assert!(!gt_reason.message.contains("is verified"));
 }

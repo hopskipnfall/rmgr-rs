@@ -20,17 +20,20 @@
 use std::collections::HashSet;
 
 use crate::constants::{
-    RemixSettingsCaptureSource, RemixSettingsKind, SaveDataKind, SaveSource, FORMAT_VERSION,
-    SMASH_64_FAMILY, SMASH_64_FAMILY_VERSION,
+    GameFixNumber, RemixSettingsCaptureSource, RemixSettingsKind, RomPatchKind, SaveDataKind,
+    SaveSource, FORMAT_VERSION, GAME_FIX_0_HASH_DEFAULT, GAME_FIX_0_HASH_VANILLA_JP,
+    GAME_FIX_1_HASH_REMIX_2_0_1, GAME_FIX_2_HASH_REMIX_2_0_1, SMASH_64_FAMILY,
+    SMASH_64_FAMILY_VERSION,
 };
 use crate::lookups::{get_recognized_rom_by_good_name, CharacterId, GoodName, StageId};
 use crate::remix_settings::{
-    get_remix_css_debug_menu, get_remix_mode_globals, REMIX_2_0_1_SRAM_REVISION,
-    REMIX_2_0_1_TOGGLE_COUNT, REMIX_2_0_1_TOGGLE_INDEX,
+    get_remix_css_debug_menu, get_remix_mode_globals, REMIX_1_5_2_SRAM_REVISION,
+    REMIX_1_5_2_TOGGLE_COUNT, REMIX_2_0_0_SRAM_REVISION, REMIX_2_0_0_TOGGLE_COUNT,
+    REMIX_2_0_1_SRAM_REVISION, REMIX_2_0_1_TOGGLE_COUNT, REMIX_2_0_1_TOGGLE_INDEX,
 };
 use crate::types::{
     CheatCode, HandicapMode, MatchMetadata, MatchSettings, MatchStart, RemixSettingsData, Replay,
-    ReplayHeader, SaveDataGroup, SessionSettings, SlotType,
+    ReplayHeader, RomPatch, SaveDataGroup, SessionSettings, SlotType,
 };
 
 /// Three-tier classification of whether an `.rmgr` replay can be loaded back
@@ -85,11 +88,13 @@ pub enum ReplayabilityReasonCode {
     MissingSceneFrameCounter,
     UnsupportedRemixMode,
     MissingFrameData,
+    InvalidRomPatch,
 
     // Unknown (not proven broken, but not verified end-to-end)
     NewerFormatVersion,
     UnrecognizedRom,
     UnverifiedRomBuild,
+    RequiresRomPatches,
     UnverifiedEmulatorClient,
     NonMupenRspPlugin,
     NonRawInputs,
@@ -147,6 +152,9 @@ pub struct ReplayabilityReport {
     pub status: ReplayabilityStatus,
     pub complete: bool,
     pub reasons: Vec<ReplayabilityReason>,
+    /// All `RomPatch` (`0x10`) events recorded in the replay, in stream order (empty if none).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub required_rom_patches: Vec<RomPatch>,
 }
 
 const GAME_TYPE_STOCK: u8 = 2;
@@ -269,27 +277,43 @@ impl ReasonCollector {
         }
     }
 
-    fn finish(mut self, complete: bool) -> ReplayabilityReport {
+    fn finish(
+        mut self,
+        complete: bool,
+        required_rom_patches: Vec<RomPatch>,
+    ) -> ReplayabilityReport {
         if !self.unsupported.is_empty() {
             self.unsupported.extend(self.unknown);
             ReplayabilityReport {
                 status: ReplayabilityStatus::Unsupported,
                 complete,
                 reasons: self.unsupported,
+                required_rom_patches,
             }
         } else if !self.unknown.is_empty() {
             ReplayabilityReport {
                 status: ReplayabilityStatus::Unknown,
                 complete,
                 reasons: self.unknown,
+                required_rom_patches,
             }
         } else {
             ReplayabilityReport {
                 status: ReplayabilityStatus::Replayable,
                 complete,
                 reasons: Vec::new(),
+                required_rom_patches,
             }
         }
+    }
+}
+
+fn remix_build_spec(good_name: &str) -> Option<(usize, u32)> {
+    match good_name {
+        GoodName::SMASH_REMIX_2_0_1 => Some((REMIX_2_0_1_TOGGLE_COUNT, REMIX_2_0_1_SRAM_REVISION)),
+        GoodName::SMASH_REMIX_2_0_0 => Some((REMIX_2_0_0_TOGGLE_COUNT, REMIX_2_0_0_SRAM_REVISION)),
+        GoodName::SMASH_REMIX_1_5_2 => Some((REMIX_1_5_2_TOGGLE_COUNT, REMIX_1_5_2_SRAM_REVISION)),
+        _ => None,
     }
 }
 
@@ -301,6 +325,7 @@ struct MetadataView<'a> {
     has_cheat_code_data: bool,
     save_data: &'a [SaveDataGroup],
     malformed_save_data_kinds: &'a [u8],
+    rom_patches: &'a [RomPatch],
     match_settings: Option<&'a MatchSettings>,
     remix_settings: Option<&'a RemixSettingsData>,
     has_remix_settings: bool,
@@ -337,7 +362,8 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
         );
     }
 
-    if get_recognized_rom_by_good_name(&header.good_name).is_none() {
+    let recognized_rom = get_recognized_rom_by_good_name(&header.good_name);
+    if recognized_rom.is_none() {
         out.add(
             ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::UnrecognizedRom,
@@ -351,6 +377,109 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
             ReplayabilityReasonTier::Unknown,
             ReplayabilityReasonCode::UnverifiedRomBuild,
             "19XXTE 1.6 replayability is unverified (and Stages.frozen_mode is not recorded in .rmgr).",
+        );
+    } else if header.good_name == GoodName::SMASH_REMIX_2_0_0
+        || header.good_name == GoodName::SMASH_REMIX_1_5_2
+    {
+        out.add(
+            ReplayabilityReasonTier::Unknown,
+            ReplayabilityReasonCode::UnverifiedRomBuild,
+            format!(
+                "{} replayability has not been verified in the re-simulation harness.",
+                header.good_name
+            ),
+        );
+    }
+
+    // --- ROM patches (0x10) ---
+    let mut invalid_rom_patch_details: Vec<String> = Vec::new();
+    let mut required_patch_details: Vec<String> = Vec::new();
+    for patch in view.rom_patches {
+        if patch.kind == RomPatchKind::GAME_FIX {
+            match patch.fix_number {
+                GameFixNumber::CSS_CONTROLLER_SEARCH => {
+                    if recognized_rom.is_some() {
+                        let expected_hash = if header.good_name == GoodName::SUPER_SMASH_BROS_J {
+                            GAME_FIX_0_HASH_VANILLA_JP
+                        } else {
+                            GAME_FIX_0_HASH_DEFAULT
+                        };
+                        if patch.hash != expected_hash {
+                            invalid_rom_patch_details.push(format!(
+                                "fix 0 hash 0x{:016x} != expected 0x{:016x}",
+                                patch.hash, expected_hash
+                            ));
+                        }
+                    } else {
+                        required_patch_details.push(format!(
+                            "fix 0 (hash 0x{:016x}) on unrecognized build",
+                            patch.hash
+                        ));
+                    }
+                }
+                GameFixNumber::REMIX_CARGO_PICKUP_DAMAGE | GameFixNumber::REMIX_JAPANESE_PARITY
+                    if header.good_name == GoodName::SMASH_REMIX_2_0_1 =>
+                {
+                    let expected_hash =
+                        if patch.fix_number == GameFixNumber::REMIX_CARGO_PICKUP_DAMAGE {
+                            GAME_FIX_1_HASH_REMIX_2_0_1
+                        } else {
+                            GAME_FIX_2_HASH_REMIX_2_0_1
+                        };
+                    if patch.hash == expected_hash {
+                        required_patch_details.push(format!(
+                            "fix {} (hash 0x{:016x})",
+                            patch.fix_number, patch.hash
+                        ));
+                    } else {
+                        invalid_rom_patch_details.push(format!(
+                            "fix {} hash 0x{:016x} != expected 0x{:016x}",
+                            patch.fix_number, patch.hash, expected_hash
+                        ));
+                    }
+                }
+                other_fix => {
+                    required_patch_details
+                        .push(format!("fix {other_fix} (hash 0x{:016x})", patch.hash));
+                }
+            }
+        } else if patch.kind == RomPatchKind::GAME_OPTION {
+            if patch.param.is_empty() {
+                required_patch_details.push(format!(
+                    "option {:?} (hash 0x{:016x})",
+                    patch.id, patch.hash
+                ));
+            } else {
+                required_patch_details.push(format!(
+                    "option {:?} param {:?} (hash 0x{:016x})",
+                    patch.id, patch.param, patch.hash
+                ));
+            }
+        } else {
+            required_patch_details.push(format!(
+                "unknown patch kind {} (hash 0x{:016x})",
+                patch.kind, patch.hash
+            ));
+        }
+    }
+    if !invalid_rom_patch_details.is_empty() {
+        out.add(
+            ReplayabilityReasonTier::Unsupported,
+            ReplayabilityReasonCode::InvalidRomPatch,
+            format!(
+                "ROM patch hash does not match RMGR spec §4.7: {}.",
+                invalid_rom_patch_details.join("; ")
+            ),
+        );
+    }
+    if !required_patch_details.is_empty() {
+        out.add(
+            ReplayabilityReasonTier::Unknown,
+            ReplayabilityReasonCode::RequiresRomPatches,
+            format!(
+                "Replay requires ROM patches that must be applied by the emulator: {}.",
+                required_patch_details.join("; ")
+            ),
         );
     }
 
@@ -622,17 +751,25 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
         );
     }
 
-    // Verified game_type is per ROM: Timed Stock (3) on Smash Remix 2.0.1,
-    // Stock (2) on vanilla NTSC-J / NTSC-U.
-    if header.good_name == GoodName::SMASH_REMIX_2_0_1 {
+    // Verified game_type is per ROM: Timed Stock (3) on Smash Remix 2.0.1
+    // (and expected on 2.0.0 / 1.5.2), Stock (2) on vanilla NTSC-J / NTSC-NA.
+    if remix_build_spec(&header.good_name).is_some() {
         if ms.game_type != GAME_TYPE_TIMED_STOCK {
-            out.add(
-                ReplayabilityReasonTier::Unknown,
-                ReplayabilityReasonCode::UnverifiedGameType,
+            let msg = if header.good_name == GoodName::SMASH_REMIX_2_0_1 {
                 format!(
                     "Only Timed Stock (game_type 3) is verified on Smash Remix 2.0.1 (found game_type {}).",
                     ms.game_type
-                ),
+                )
+            } else {
+                format!(
+                    "{} expects Timed Stock (game_type 3), found game_type {}.",
+                    header.good_name, ms.game_type
+                )
+            };
+            out.add(
+                ReplayabilityReasonTier::Unknown,
+                ReplayabilityReasonCode::UnverifiedGameType,
+                msg,
             );
         }
     } else if header.good_name == GoodName::SUPER_SMASH_BROS_J
@@ -693,8 +830,10 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
         }
     }
 
-    // Smash Remix 2.0.1 specific checks
-    if header.good_name == GoodName::SMASH_REMIX_2_0_1 {
+    // Smash Remix specific checks (2.0.1, 2.0.0, 1.5.2)
+    if let Some((expected_toggle_count, expected_sram_revision)) =
+        remix_build_spec(&header.good_name)
+    {
         if ms.scene_frame_counter.is_none() {
             out.add(
                 ReplayabilityReasonTier::Unsupported,
@@ -735,14 +874,14 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
                             );
                         }
                     }
-                    Some(toggles) if toggles.len() != REMIX_2_0_1_TOGGLE_COUNT => {
+                    Some(toggles) if toggles.len() != expected_toggle_count => {
                         out.add(
                             ReplayabilityReasonTier::Unsupported,
                             ReplayabilityReasonCode::MalformedRemixSettings,
                             format!(
                                 "RemixSettings toggles table has {} elements (expected {}).",
                                 toggles.len(),
-                                REMIX_2_0_1_TOGGLE_COUNT
+                                expected_toggle_count
                             ),
                         );
                     }
@@ -791,12 +930,15 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
                     }
                     Some(mode_globals)
                         if mode_globals.len() < MODE_GLOBALS_MIN_ELEMENTS
-                            || mode_globals[0] != REMIX_2_0_1_SRAM_REVISION =>
+                            || mode_globals[0] != expected_sram_revision =>
                     {
                         out.add(
                             ReplayabilityReasonTier::Unsupported,
                             ReplayabilityReasonCode::MalformedRemixSettings,
-                            "RemixSettings mode_globals size or SRAM revision does not match Smash Remix 2.0.1.",
+                            format!(
+                                "RemixSettings mode_globals size or SRAM revision does not match {}.",
+                                header.good_name
+                            ),
                         );
                     }
                     Some(_) => {}
@@ -879,16 +1021,24 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
             }
         }
 
+        let single_button_toggle_idx = match header.good_name.as_str() {
+            GoodName::SMASH_REMIX_2_0_1 => Some(REMIX_2_0_1_TOGGLE_INDEX.single_button_mode),
+            // SmashRemix2.0.0 omits BlastZone GFX (31) and Japanese Stun/Sleep (36),
+            // shifting Single Button Mode from index 59 to 57 (spec §8.8).
+            GoodName::SMASH_REMIX_2_0_0 => Some(57),
+            _ => None,
+        };
         let single_button_mode = ms
             .gameplay_settings
             .is_some_and(|g| g.single_button_mode != 0)
-            || view
-                .remix_settings
-                .and_then(|rs| rs.toggles.as_deref())
-                .and_then(|toggles| toggles.get(REMIX_2_0_1_TOGGLE_INDEX.single_button_mode))
-                .copied()
-                .unwrap_or(0)
-                != 0;
+            || single_button_toggle_idx.is_some_and(|idx| {
+                view.remix_settings
+                    .and_then(|rs| rs.toggles.as_deref())
+                    .and_then(|toggles| toggles.get(idx))
+                    .copied()
+                    .unwrap_or(0)
+                    != 0
+            });
         if single_button_mode {
             out.add(
                 ReplayabilityReasonTier::Unknown,
@@ -916,7 +1066,7 @@ fn check_metadata(view: &MetadataView<'_>, out: &mut ReasonCollector) -> (Vec<us
 /// emulator for exact playback without decompressing the full frame stream.
 ///
 /// Always returns `complete: false`. Runs every header, session, seed,
-/// settings, cheat, save, and Remix check available before frame `0`, but
+/// settings, cheat, save, ROM patch, and Remix check available before frame `0`, but
 /// cannot verify frame/countdown/pause contiguity, detect missing countdowns
 /// or unseated pauses, or see non-frame-0 `CheatCode`/`SaveData` events. Call
 /// [`assess_emulator_replayability`] on a full [`Replay`] for the complete
@@ -932,13 +1082,14 @@ pub fn assess_metadata_replayability(metadata: &MatchMetadata) -> ReplayabilityR
         has_cheat_code_data: metadata.has_cheat_code_data,
         save_data: &metadata.save_data,
         malformed_save_data_kinds: &metadata.malformed_save_data_kinds,
+        rom_patches: &metadata.rom_patches,
         match_settings: metadata.match_settings.as_ref(),
         remix_settings: metadata.remix_settings.as_ref(),
         has_remix_settings: metadata.has_remix_settings,
         has_pause_data: metadata.has_pause_data,
     };
     check_metadata(&view, &mut out);
-    out.finish(false)
+    out.finish(false, metadata.rom_patches.clone())
 }
 
 /// Assesses whether a fully parsed [`Replay`] can be loaded back into an
@@ -957,6 +1108,7 @@ pub fn assess_emulator_replayability(replay: &Replay) -> ReplayabilityReport {
         has_cheat_code_data: replay.has_cheat_code_data,
         save_data: &replay.save_data,
         malformed_save_data_kinds: &replay.malformed_save_data_kinds,
+        rom_patches: &replay.rom_patches,
         match_settings: replay.match_settings.as_ref(),
         remix_settings: replay.remix_settings.as_ref(),
         has_remix_settings: replay.has_remix_settings,
@@ -1104,5 +1256,5 @@ pub fn assess_emulator_replayability(replay: &Replay) -> ReplayabilityReport {
         }
     }
 
-    out.finish(true)
+    out.finish(true, replay.rom_patches.clone())
 }

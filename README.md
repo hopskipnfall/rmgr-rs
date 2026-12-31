@@ -3,7 +3,7 @@
 Idiomatic Rust reader, editor, query utilities, and writer for RMG-K's `.rmgr`
 replay file format — per-match recordings of N64 controller inputs and, for the
 `smash64` game family, per-frame game state for _Super Smash Bros. (N64)_
-(Smash Remix 2.0.1, vanilla NA and JP, and 19XXTE 1.6 NA).
+(Smash Remix 2.0.1 / 2.0.0 / 1.5.2, vanilla NA and JP, and 19XXTE 1.6 NA).
 
 > This is an unofficial, fan-made project and is not affiliated with, endorsed
 > by, or sponsored by Nintendo. "Super Smash Bros." and other referenced
@@ -18,8 +18,8 @@ replay file format — per-match recordings of N64 controller inputs and, for th
     header without decompressing the event stream.
   - `parse_match_metadata` / `parse_match_metadata_from_reader` stream-inflate
     only the match preamble (`MatchStart`, `SessionSettings`, `MatchSettings`,
-    `SaveData`, `RemixSettings`, initial `CheatCode`s) and stop before the
-    first frame event for fast directory indexing.
+    `SaveData`, `RomPatch`, `RemixSettings`, initial `CheatCode`s) and stop
+    before the first frame event for fast directory indexing.
   - `parse_replay` / `parse_replay_from_reader` validate bounds safely, inflate
     the zlib event stream with exact length verification, skip unknown events
     and future trailing fields via `EventPayloads`, reassemble `SaveData` and
@@ -41,12 +41,13 @@ replay file format — per-match recordings of N64 controller inputs and, for th
   `Toggles.asm` (`get_remix_201_toggle`), VS CSS debug menu overrides
   (`get_remix_css_debug_menu`, `get_remix_css_debug_menu_value`), and scalar
   mode globals (`get_remix_mode_globals`).
-- **Constants & Lookups (`constants`, `lookups`)**: EN/JA names for characters,
-  stages (including 19XXTE `0x0E` Battlefield override), shared and
-  character-specific (`>= 0x0DC`) action states, item/weapon kinds, team
-  names/colors, recognized ROMs (`get_recognized_rom_by_md5`,
-  `get_recognized_rom_by_good_name`), Remix setting value names, and character /
-  action-state predicates.
+- **Constants & Lookups (`constants`, `lookups`)**: EN/JA names for characters
+  (including `SmashRemix1.5.2`'s shifted polygon IDs via
+  `get_character_name_for_rom` / `GameDefinitions`), stages (including 19XXTE
+  `0x0E` Battlefield override), shared and character-specific (`>= 0x0DC`)
+  action states, item/weapon kinds, team names/colors, recognized ROMs
+  (`get_recognized_rom_by_md5`, `get_recognized_rom_by_good_name`), Remix
+  setting value names, and character / action-state predicates.
 
 ## Quick start
 
@@ -125,18 +126,24 @@ replay can be loaded back into an emulator for exact playback:
   platform. RMG-K itself does not yet implement `.rmgr` playback.
 - `ReplayabilityStatus::Unsupported` — known not to replay accurately (non-`smash64`
   family, missing `MatchSettings`/`SessionSettings`, missing or invalid
-  `scene_seed`, malformed `SaveData`, missing/malformed/fallback `RemixSettings`,
-  known unreplayable Remix modes such as King of the Hill, 12-Character Battle,
-  Tag Team, and Salty Runback, or missing/non-contiguous frame/countdown/pause
-  inputs).
+  `scene_seed`, malformed `SaveData`, `RomPatch` entries whose hash contradicts
+  spec §4.7, missing/malformed/fallback `RemixSettings`, known unreplayable
+  Remix modes such as King of the Hill, 12-Character Battle, Tag Team, and Salty
+  Runback, or missing/non-contiguous frame/countdown/pause inputs).
 - `ReplayabilityStatus::Unknown` — not proven broken, but outside the verified
   envelope or carrying uncertain provenance (unrecognized ROM builds,
-  `19XX TE 1.6`, non-RMG-K recorder clients such as `RMG-K rmgr-resim` or
-  PJ64KVE converters, non-mupen64plus RSP plugins, `family_version < 6`, missing
-  `PauseFrame` declaration or missing countdown frames, unseated/CPU pause
-  ports, `randomize_interrupt == true`, `SaveSource::EMULATOR_STATE` or external
-  save dependencies, non-frame-0 cheat/save changes, non-100% `damage_ratio`,
-  unverified modes/stages/rules, Remix CSS debug overrides, or Sonic).
+  `SmashRemix2.0.0`, `SmashRemix1.5.2`, `19XX TE 1.6`, gameplay-affecting
+  `RomPatch` entries such as fixes 1/2 or game options, non-RMG-K recorder
+  clients such as `RMG-K rmgr-resim` or PJ64KVE converters, non-mupen64plus RSP
+  plugins, `family_version < 6`, missing `PauseFrame` declaration or missing
+  countdown frames, unseated/CPU pause ports, `randomize_interrupt == true`,
+  `SaveSource::EMULATOR_STATE` or external save dependencies, non-frame-0
+  cheat/save changes, non-100% `damage_ratio`, unverified modes/stages/rules,
+  Remix CSS debug overrides, or Sonic).
+
+Every `ReplayabilityReport` also carries `required_rom_patches`, listing all
+`RomPatch` (`0x10`) events from the replay in stream order (including valid fix
+`0`, which does not itself downgrade `Replayable`).
 
 `assess_metadata_replayability` returns `report.complete == false` because it
 stops before frame `0` and cannot verify frame/countdown/pause contiguity,

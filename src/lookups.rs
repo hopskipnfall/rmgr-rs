@@ -19,6 +19,8 @@ pub struct GoodName;
 
 impl GoodName {
     pub const SMASH_REMIX_2_0_1: &'static str = "SmashRemix2.0.1";
+    pub const SMASH_REMIX_2_0_0: &'static str = "SmashRemix2.0.0";
+    pub const SMASH_REMIX_1_5_2: &'static str = "SmashRemix1.5.2";
     pub const SUPER_SMASH_BROS_U: &'static str = "Super Smash Bros. (U) [!]";
     pub const SUPER_SMASH_BROS_J: &'static str =
         "Nintendo All-Star! Dairantou Smash Brothers (J) [!]";
@@ -44,12 +46,22 @@ pub struct RecognizedRom {
     pub description: &'static str,
 }
 
-/// The four ROM builds recognized by the RMG-K recorder by MD5.
-pub const RECOGNIZED_ROMS: [RecognizedRom; 4] = [
+/// The six ROM builds recognized by the RMG-K recorder by MD5.
+pub const RECOGNIZED_ROMS: [RecognizedRom; 6] = [
     RecognizedRom {
         md5: "2b2d6b295106c54216b7fc7a2f14346e",
         good_name: GoodName::SMASH_REMIX_2_0_1,
         description: "Smash Remix 2.0.1",
+    },
+    RecognizedRom {
+        md5: "43571020fa5ddb138bbd7f64a8c9c0d4",
+        good_name: GoodName::SMASH_REMIX_2_0_0,
+        description: "Smash Remix 2.0.0",
+    },
+    RecognizedRom {
+        md5: "18ec45dd6c723aab1f2d6577c68164f2",
+        good_name: GoodName::SMASH_REMIX_1_5_2,
+        description: "Smash Remix 1.5.2",
     },
     RecognizedRom {
         md5: "f7c52568a31aadf26e14dc2b6416b2ed",
@@ -1492,6 +1504,10 @@ fn lookup_u16(table: &[(u16, &'static str)], id: u16) -> Option<&'static str> {
 }
 
 /// Returns the display name for `character_id` in `lang` (falling back to `"Character 0x..."`).
+///
+/// Uses the Smash Remix 2.0.0/2.0.1 numbering. For `SmashRemix1.5.2`, where polygon IDs
+/// `0x48..=0x59` are shifted five earlier than 2.0.x (`docs/RMGR_SPEC.md` §8.1), use
+/// [`get_character_name_for_rom`] or [`GameDefinitions::get_character_name`].
 #[must_use]
 pub fn get_character_name(id: u8, lang: Language) -> Cow<'static, str> {
     let table = match lang {
@@ -1501,11 +1517,35 @@ pub fn get_character_name(id: u8, lang: Language) -> Cow<'static, str> {
     if let Some(name) = lookup_u8(table, id) {
         Cow::Borrowed(name)
     } else {
-        match lang {
-            Language::En => Cow::Owned(format!("Character 0x{id:x}")),
-            Language::Ja => Cow::Owned(format!("キャラクター 0x{id:x}")),
+        unknown_character_name(id, lang)
+    }
+}
+
+fn unknown_character_name(id: u8, lang: Language) -> Cow<'static, str> {
+    match lang {
+        Language::En => Cow::Owned(format!("Character 0x{id:x}")),
+        Language::Ja => Cow::Owned(format!("キャラクター 0x{id:x}")),
+    }
+}
+
+/// Returns the display name for `character_id` in `lang`, applying the `SmashRemix1.5.2`
+/// character numbering (`0x48..=0x59` mapped to `0x4D..=0x5E`, `0x5A..=0x60` unknown;
+/// `docs/RMGR_SPEC.md` §8.1) when `good_name` is `Some(GoodName::SMASH_REMIX_1_5_2)`.
+#[must_use]
+pub fn get_character_name_for_rom(
+    id: u8,
+    lang: Language,
+    good_name: Option<&str>,
+) -> Cow<'static, str> {
+    if good_name == Some(GoodName::SMASH_REMIX_1_5_2) {
+        if id >= 0x5a {
+            return unknown_character_name(id, lang);
+        }
+        if id >= 0x48 {
+            return get_character_name(id + 5, lang);
         }
     }
+    get_character_name(id, lang)
 }
 
 fn is_te_good_name(good_name: Option<&str>) -> bool {
@@ -1906,10 +1946,10 @@ pub struct GameDefinitions {
 }
 
 impl GameDefinitions {
-    /// Returns character name in `lang`.
+    /// Returns character name in `lang`, reflecting `SmashRemix1.5.2`'s shifted polygon IDs (`0x48..=0x59`).
     #[must_use]
     pub fn get_character_name(&self, id: u8, lang: Language) -> Cow<'static, str> {
-        get_character_name(id, lang)
+        get_character_name_for_rom(id, lang, Some(&self.good_name))
     }
 
     /// Returns stage name in `lang`, reflecting 19XXTE's `0x0E` "Battlefield" override.
@@ -2237,11 +2277,90 @@ fn remix_setting_value_slice(field: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-/// Returns the human-readable name for a Remix Gameplay/Stage setting value
+fn remix_setting_value_slice_for_rom(
+    field: &str,
+    good_name: Option<&str>,
+) -> Option<&'static [&'static str]> {
+    if good_name == Some(GoodName::SMASH_REMIX_2_0_0) {
+        match field {
+            "japanese_stun_sleep" | "japaneseStunSleep" => return Some(&["Off"]),
+            "punish_failed_z_cancel" | "punishFailedZCancel" => {
+                return Some(&[
+                    "Off",
+                    "7% Damage",
+                    "Lava Floor",
+                    "Shield-Break",
+                    "Instant K.O.",
+                    "Force Taunt",
+                    "Bury",
+                    "Laugh Track",
+                    "Egg",
+                    "Random",
+                ]);
+            }
+            _ => {}
+        }
+    } else if good_name == Some(GoodName::SMASH_REMIX_1_5_2) {
+        match field {
+            "hitlag" => return Some(&["Normal", "Japanese", "Melee", "None"]),
+            "di" => return Some(&["Normal", "Japanese"]),
+            "shield_stun" | "shieldStun" => return Some(&["Default", "Japanese"]),
+            "punish_failed_z_cancel" | "punishFailedZCancel" => {
+                return Some(&[
+                    "Off",
+                    "7% Damage",
+                    "Lava Floor",
+                    "Shield-Break",
+                    "Instant K.O.",
+                    "Force Taunt",
+                    "Bury",
+                    "Laugh Track",
+                    "Egg",
+                    "Random",
+                ]);
+            }
+            "charge_smashes" | "chargeSmashes" => return Some(&["Off", "On"]),
+            // Settings absent in 1.5.2 (always 0 in real files; spec §5.1.1)
+            "japanese_stun_sleep"
+            | "japaneseStunSleep"
+            | "rage"
+            | "parrying"
+            | "special_zoom"
+            | "specialZoom"
+            | "single_button_mode"
+            | "singleButtonMode"
+            | "all_items_r_drop_aerial"
+            | "allItemsRDropAerial" => return Some(&["Off"]),
+            "game_speed" | "gameSpeed" => return Some(&["1/1"]),
+            "move_staling" | "moveStaling" | "stopwatch_item" | "stopwatchItem" => {
+                return Some(&["Default"]);
+            }
+            _ => {}
+        }
+    }
+    remix_setting_value_slice(field)
+}
+
+/// Returns the human-readable name for a `SmashRemix2.0.1` Gameplay/Stage setting value
 /// (accepting both Rust snake_case and spec camelCase field names).
+///
+/// For `SmashRemix2.0.0` or `SmashRemix1.5.2`, where some option values differ
+/// (`docs/RMGR_SPEC.md` §5.1.1), use [`get_remix_setting_value_name_for_rom`].
 #[must_use]
 pub fn get_remix_setting_value_name(field: &str, value: u32) -> Cow<'static, str> {
-    if let Some(names) = remix_setting_value_slice(field) {
+    get_remix_setting_value_name_for_rom(field, value, None)
+}
+
+/// Returns the human-readable name for a Remix Gameplay/Stage setting value scoped to
+/// `good_name` (accepting both Rust snake_case and spec camelCase field names;
+/// `docs/RMGR_SPEC.md` §5.1.1).
+#[must_use]
+pub fn get_remix_setting_value_name_for_rom(
+    field: &str,
+    value: u32,
+    good_name: Option<&str>,
+) -> Cow<'static, str> {
+    if let Some(names) = remix_setting_value_slice_for_rom(field, good_name) {
         if let Ok(idx) = usize::try_from(value) {
             if let Some(&name) = names.get(idx) {
                 return Cow::Borrowed(name);
