@@ -145,6 +145,128 @@ fn stage_and_recognized_rom_lookups() {
     assert_eq!(defs.get_stage_name(0x0e, Language::En), "Battlefield");
     assert_eq!(defs.get_stage_name(0x0e, Language::Ja), "戦場");
 
+    // Smash Remix 2.0.1 / 2.0.0 / 1.5.2 stage tables (verified against src/Stages.asm)
+    assert_eq!(STAGE_NAMES.len(), 0xd8);
+    let defs_201 = get_game_definitions(Some(GoodName::SMASH_REMIX_2_0_1));
+    let defs_200 = get_game_definitions(Some(GoodName::SMASH_REMIX_2_0_0));
+    let defs_152 = get_game_definitions(Some(GoodName::SMASH_REMIX_1_5_2));
+
+    let common_remix_stages: &[(u8, &str)] = &[
+        (0x11, "Break the Targets"),
+        (0x1d, "Board the Platforms"),
+        (0x29, "Deku Tree"),
+        (0x2a, "First Destination"),
+        (0x2d, "Pokemon Stadium"),
+        (0x31, "Battlefield"),
+        (0x33, "Dr. Mario"),
+        (0x37, "Fray's Stage"),
+        (0x39, "Fountain of Dreams"),
+        (0x3d, "Spiral Mountain"),
+        (0x42, "Mushroom Kingdom Ω"),
+        (0x4c, "Smashville"),
+        (0x50, "Battlefield DL"),
+        (0x5a, "Smashketball"),
+        (0x60, "Yoshi's Story"),
+        (0x63, "Gerudo Valley"),
+        (0x68, "Hyrule Castle Ω"),
+        (0x69, "Congo Jungle DL"),
+        (0x6a, "Congo Jungle Ω"),
+        (0x6b, "Peach's Castle DL"),
+        (0x6c, "Peach's Castle Ω"),
+        (0x6f, "Goomba Road"),
+        (0x72, "Saffron City DL"),
+        (0x75, "Sector Z Ω"),
+        (0x76, "Saffron City Ω"),
+        (0x77, "Yoshi's Island Ω"),
+        (0x78, "Dream Land Ω"),
+        (0x92, "Duel Zone DL"),
+        (0xa4, "Pokemon Stadium 2"),
+        (0xa9, "Winter Dream Land"),
+        (0xb1, "Reverse Castle"),
+        (0xb5, "Deku Tree DL"),
+        (0xb6, "Crateria DL"),
+        (0xc7, "Big Snowman"),
+    ];
+    for &(id, expected) in common_remix_stages {
+        assert_eq!(get_stage_name(id, Language::En, None), expected);
+        assert_eq!(defs_201.get_stage_name(id, Language::En), expected);
+        assert_eq!(defs_200.get_stage_name(id, Language::En), expected);
+        assert_eq!(defs_152.get_stage_name(id, Language::En), expected);
+    }
+
+    // 1.5.2 -> 2.0.x renamed stages
+    let renamed_stages: &[(u8, &str, &str)] = &[
+        (0x5d, "Corneria City", "Raid Blue"),
+        (0x5f, "Osohe Castle", "Pigmask Fortress"),
+        (0x74, "Zebes DL", "Planet Zebes DL"),
+        (0x79, "Zebes Ω", "Planet Zebes Ω"),
+    ];
+    for &(id, name_152, name_20x) in renamed_stages {
+        assert_eq!(defs_152.get_stage_name(id, Language::En), name_152);
+        assert_eq!(defs_152.get_stage_name(id, Language::Ja), name_152);
+        assert_eq!(defs_200.get_stage_name(id, Language::En), name_20x);
+        assert_eq!(defs_201.get_stage_name(id, Language::En), name_20x);
+        assert_eq!(defs_201.get_stage_name(id, Language::Ja), name_20x);
+    }
+
+    // Stages added in 2.0.0 (0xC8..=0xD6): named in 2.0.0/2.0.1, unknown in 1.5.2
+    let stages_200_plus: &[(u8, &str)] = &[
+        (0xc8, "Dream Land Beta DL"),
+        (0xc9, "LMAO Castle"),
+        (0xca, "Discovery Falls"),
+        (0xd1, "Soccer"),
+        (0xd2, "Time Twister"),
+        (0xd4, "N. Sanity Beach"),
+        (0xd5, "Snow Go"),
+        (0xd6, "Future Frenzy"),
+    ];
+    for &(id, expected) in stages_200_plus {
+        assert_eq!(defs_201.get_stage_name(id, Language::En), expected);
+        assert_eq!(defs_200.get_stage_name(id, Language::En), expected);
+        assert_eq!(
+            defs_152.get_stage_name(id, Language::En),
+            format!("Stage 0x{id:x}")
+        );
+        assert_eq!(
+            defs_152.get_stage_name(id, Language::Ja),
+            format!("ステージ 0x{id:x}")
+        );
+    }
+    for id in 0xc8..=0xd7u8 {
+        assert_eq!(
+            defs_152.get_stage_name(id, Language::En),
+            format!("Stage 0x{id:x}")
+        );
+    }
+
+    // Stage added in 2.0.1 (0xD7): named in 2.0.1, unknown in 2.0.0 and 1.5.2
+    assert_eq!(
+        defs_201.get_stage_name(0xd7, Language::En),
+        "Autumn How to Play"
+    );
+    assert_eq!(
+        defs_201.get_stage_name(0xd7, Language::Ja),
+        "Autumn How to Play"
+    );
+    assert_eq!(defs_200.get_stage_name(0xd7, Language::En), "Stage 0xd7");
+    assert_eq!(defs_200.get_stage_name(0xd7, Language::Ja), "ステージ 0xd7");
+    assert_eq!(defs_152.get_stage_name(0xd7, Language::En), "Stage 0xd7");
+    assert_eq!(defs_152.get_stage_name(0xd7, Language::Ja), "ステージ 0xd7");
+
+    // Unknown IDs above 0xD7 (including Random sentinel 0xDE)
+    assert_eq!(defs_201.get_stage_name(0xd8, Language::En), "Stage 0xd8");
+    assert_eq!(defs_201.get_stage_name(0xde, Language::En), "Stage 0xde");
+    assert_eq!(defs_201.get_stage_name(0xde, Language::Ja), "ステージ 0xde");
+
+    // Language::Ja keeps Japanese translations and falls back to English for Remix-only stages
+    assert_eq!(defs_201.get_stage_name(0x31, Language::Ja), "戦場");
+    assert_eq!(defs_201.get_stage_name(0x39, Language::Ja), "夢の泉");
+    assert_eq!(
+        defs_201.get_stage_name(0xa9, Language::Ja),
+        "Winter Dream Land"
+    );
+    assert_eq!(defs_201.get_stage_name(0x78, Language::Ja), "Dream Land Ω");
+
     assert_eq!(RECOGNIZED_ROMS.len(), 6);
     assert_eq!(
         get_recognized_rom_by_md5(" F7C52568A31AADF26E14DC2B6416B2ED ")

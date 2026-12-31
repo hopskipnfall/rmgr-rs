@@ -492,7 +492,12 @@ impl StageId {
     pub const FOUNTAIN_OF_DREAMS: u8 = 0x39;
 }
 
-/// English stage name table (`(id, name)` pairs).
+/// English stage name table (`(id, name)` pairs) for Smash Remix 2.0.1 (`0x00..=0xD7`).
+///
+/// Custom stage names (`0x29..=0xD7`) and bonus stage labels (`0x11..=0x28`) are
+/// sourced from Smash Remix `src/Stages.asm` (`~` rendered as `Ω`).
+/// Use [`get_stage_name`] or [`GameDefinitions::get_stage_name`] for build-scoped
+/// overrides (`19XX TE 1.6`, `SmashRemix2.0.0`, `SmashRemix1.5.2`).
 pub const STAGE_NAMES: &[(u8, &str)] = &[
     (0x00, "Peach's Castle"),
     (0x01, "Sector Z"),
@@ -511,8 +516,205 @@ pub const STAGE_NAMES: &[(u8, &str)] = &[
     (0x0e, "Duel Zone"),
     (0x0f, "Race to the Finish"),
     (0x10, "Final Destination"),
+    (0x11, "Break the Targets"),
+    (0x12, "Break the Targets"),
+    (0x13, "Break the Targets"),
+    (0x14, "Break the Targets"),
+    (0x15, "Break the Targets"),
+    (0x16, "Break the Targets"),
+    (0x17, "Break the Targets"),
+    (0x18, "Break the Targets"),
+    (0x19, "Break the Targets"),
+    (0x1a, "Break the Targets"),
+    (0x1b, "Break the Targets"),
+    (0x1c, "Break the Targets"),
+    (0x1d, "Board the Platforms"),
+    (0x1e, "Board the Platforms"),
+    (0x1f, "Board the Platforms"),
+    (0x20, "Board the Platforms"),
+    (0x21, "Board the Platforms"),
+    (0x22, "Board the Platforms"),
+    (0x23, "Board the Platforms"),
+    (0x24, "Board the Platforms"),
+    (0x25, "Board the Platforms"),
+    (0x26, "Board the Platforms"),
+    (0x27, "Board the Platforms"),
+    (0x28, "Board the Platforms"),
+    (0x29, "Deku Tree"),
+    (0x2a, "First Destination"),
+    (0x2b, "Ganon's Tower"),
+    (0x2c, "Gym Leader Castle"),
+    (0x2d, "Pokemon Stadium"),
+    (0x2e, "Tal Tal Heights"),
+    (0x2f, "Glacial River"),
+    (0x30, "WarioWare, Inc."),
     (0x31, "Battlefield"),
+    (0x32, "Flat Zone"),
+    (0x33, "Dr. Mario"),
+    (0x34, "Cool Cool Mountain"),
+    (0x35, "Dragon King"),
+    (0x36, "Great Bay"),
+    (0x37, "Fray's Stage"),
+    (0x38, "Tower of Heaven"),
     (0x39, "Fountain of Dreams"),
+    (0x3a, "Muda Kingdom"),
+    (0x3b, "Mementos"),
+    (0x3c, "Showdown"),
+    (0x3d, "Spiral Mountain"),
+    (0x3e, "N64"),
+    (0x3f, "Mute City DL"),
+    (0x40, "Mad Monster Mansion"),
+    (0x41, "Mushroom Kingdom DL"),
+    (0x42, "Mushroom Kingdom Ω"),
+    (0x43, "Bowser's Stadium"),
+    (0x44, "Peach's Castle II"),
+    (0x45, "Delfino Plaza"),
+    (0x46, "Corneria"),
+    (0x47, "Kitchen Island"),
+    (0x48, "Big Blue"),
+    (0x49, "Onett"),
+    (0x4a, "Crateria"),
+    (0x4b, "Frosty Village"),
+    (0x4c, "Smashville"),
+    (0x4d, "Break the Targets"),
+    (0x4e, "Break the Targets"),
+    (0x4f, "Break the Targets"),
+    (0x50, "Battlefield DL"),
+    (0x51, "Break the Targets"),
+    (0x52, "Break the Targets"),
+    (0x53, "Break the Targets"),
+    (0x54, "Break the Targets"),
+    (0x55, "Hyrule Temple"),
+    (0x56, "Break the Targets"),
+    (0x57, "Board the Platforms"),
+    (0x58, "New Pork City"),
+    (0x59, "Board the Platforms"),
+    (0x5a, "Smashketball"),
+    (0x5b, "Board the Platforms"),
+    (0x5c, "Norfair"),
+    (0x5d, "Raid Blue"),
+    (0x5e, "Congo Falls"),
+    (0x5f, "Pigmask Fortress"),
+    (0x60, "Yoshi's Story"),
+    (0x61, "World 1-1"),
+    (0x62, "Flat Zone II"),
+    (0x63, "Gerudo Valley"),
+    (0x64, "Board the Platforms"),
+    (0x65, "Board the Platforms"),
+    (0x66, "Board the Platforms"),
+    (0x67, "Hyrule Castle DL"),
+    (0x68, "Hyrule Castle Ω"),
+    (0x69, "Congo Jungle DL"),
+    (0x6a, "Congo Jungle Ω"),
+    (0x6b, "Peach's Castle DL"),
+    (0x6c, "Peach's Castle Ω"),
+    (0x6d, "Board the Platforms"),
+    (0x6e, "Fray's Stage - Night"),
+    (0x6f, "Goomba Road"),
+    (0x70, "Board the Platforms"),
+    (0x71, "Sector Z DL"),
+    (0x72, "Saffron City DL"),
+    (0x73, "Yoshi's Island DL"),
+    (0x74, "Planet Zebes DL"),
+    (0x75, "Sector Z Ω"),
+    (0x76, "Saffron City Ω"),
+    (0x77, "Yoshi's Island Ω"),
+    (0x78, "Dream Land Ω"),
+    (0x79, "Planet Zebes Ω"),
+    (0x7a, "Break the Targets"),
+    (0x7b, "Board the Platforms"),
+    (0x7c, "Bowser's Keep"),
+    (0x7d, "Rith Essa"),
+    (0x7e, "Venom"),
+    (0x7f, "Break the Targets"),
+    (0x80, "Board the Platforms"),
+    (0x81, "Break the Targets"),
+    (0x82, "Board the Platforms"),
+    (0x83, "Windy"),
+    (0x84, "dataDyne Central"),
+    (0x85, "Planet Clancer"),
+    (0x86, "Jungle Japes"),
+    (0x87, "Break the Targets"),
+    (0x88, "Game Boy Land"),
+    (0x89, "Break the Targets"),
+    (0x8a, "Board the Platforms"),
+    (0x8b, "Allstar Rest Area"),
+    (0x8c, "Board the Platforms"),
+    (0x8d, "Castle Siege"),
+    (0x8e, "Yoshi's Island II"),
+    (0x8f, "Final Destination DL"),
+    (0x90, "Final Tentination"),
+    (0x91, "Cool Cool Mountain SR"),
+    (0x92, "Duel Zone DL"),
+    (0x93, "Cool Cool Mountain DL"),
+    (0x94, "Meta Crystal DL"),
+    (0x95, "Dream Greens"),
+    (0x96, "Peach's Castle Beta"),
+    (0x97, "Hyrule Castle SR"),
+    (0x98, "Sector Z SR"),
+    (0x99, "Mute City"),
+    (0x9a, "Home Run Contest"),
+    (0x9b, "Mushroom Kingdom SR"),
+    (0x9c, "Green Hill Zone"),
+    (0x9d, "Subcon"),
+    (0x9e, "Pirate Land"),
+    (0x9f, "Casino Night Zone"),
+    (0xa0, "Break the Targets"),
+    (0xa1, "Board the Platforms"),
+    (0xa2, "Metallic Madness"),
+    (0xa3, "Rainbow Road"),
+    (0xa4, "Pokemon Stadium 2"),
+    (0xa5, "Norfair Remix"),
+    (0xa6, "Toad's Turnpike"),
+    (0xa7, "Tal Tal Heights Remix"),
+    (0xa8, "Board the Platforms"),
+    (0xa9, "Winter Dream Land"),
+    (0xaa, "Break the Targets"),
+    (0xab, "Glacial River Remix"),
+    (0xac, "Break the Targets"),
+    (0xad, "Dragon King Remix"),
+    (0xae, "Board the Platforms"),
+    (0xaf, "Break the Targets"),
+    (0xb0, "Dracula's Castle"),
+    (0xb1, "Reverse Castle"),
+    (0xb2, "Board the Platforms"),
+    (0xb3, "Mt. Dedede"),
+    (0xb4, "Edo Town"),
+    (0xb5, "Deku Tree DL"),
+    (0xb6, "Crateria DL"),
+    (0xb7, "Break the Targets"),
+    (0xb8, "First Destination Remix"),
+    (0xb9, "Board the Platforms"),
+    (0xba, "Twilight City"),
+    (0xbb, "Melrode"),
+    (0xbc, "Meta Crystent"),
+    (0xbd, "Remix 1p Race to the Finish"),
+    (0xbe, "Grim Reaper's Cavern"),
+    (0xbf, "Scuttle Town"),
+    (0xc0, "Big Boo's Haunt"),
+    (0xc1, "Dinosaur Land"),
+    (0xc2, "Break the Targets"),
+    (0xc3, "Spawned Fear"),
+    (0xc4, "Smashville Remix"),
+    (0xc5, "Board the Platforms"),
+    (0xc6, "Poke Floats"),
+    (0xc7, "Big Snowman"),
+    (0xc8, "Dream Land Beta DL"),
+    (0xc9, "LMAO Castle"),
+    (0xca, "Discovery Falls"),
+    (0xcb, "Break the Targets"),
+    (0xcc, "Discovery Falls Remix"),
+    (0xcd, "N64 Remix"),
+    (0xce, "Board The Platforms"),
+    (0xcf, "Break the Targets"),
+    (0xd0, "Board The Platforms"),
+    (0xd1, "Soccer"),
+    (0xd2, "Time Twister"),
+    (0xd3, "Time Twister"),
+    (0xd4, "N. Sanity Beach"),
+    (0xd5, "Snow Go"),
+    (0xd6, "Future Frenzy"),
+    (0xd7, "Autumn How to Play"),
 ];
 
 /// Japanese stage name table (`(id, name)` pairs).
@@ -1555,8 +1757,38 @@ fn is_te_good_name(good_name: Option<&str>) -> bool {
     )
 }
 
-/// Returns the display name for `stage_id` in `lang`, applying the 19XXTE `0x0E`
-/// ("Battlefield") override when `good_name` matches a 19XXTE build.
+fn lookup_stage_name_en(id: u8, good_name: Option<&str>) -> Option<&'static str> {
+    if id == StageId::DUEL_ZONE && is_te_good_name(good_name) {
+        return Some("Battlefield");
+    }
+    if good_name == Some(GoodName::SMASH_REMIX_1_5_2) {
+        if id >= 0xc8 {
+            return None;
+        }
+        match id {
+            0x5d => return Some("Corneria City"),
+            0x5f => return Some("Osohe Castle"),
+            0x74 => return Some("Zebes DL"),
+            0x79 => return Some("Zebes Ω"),
+            _ => {}
+        }
+    } else if good_name == Some(GoodName::SMASH_REMIX_2_0_0) && id >= 0xd7 {
+        return None;
+    }
+    lookup_u8(STAGE_NAMES, id)
+}
+
+/// Returns the display name for `stage_id` in `lang`, scoped to `good_name`.
+///
+/// Applies build-specific stage overrides verified against Smash Remix `src/Stages.asm`:
+/// - `19XX TE 1.6` / `19XXTEJ 1.1`: stage `0x0E` is `"Battlefield"` / `"戦場"`.
+/// - `SmashRemix2.0.0`: stage `0xD7` (`"Autumn How to Play"`, added in 2.0.1) is unknown.
+/// - `SmashRemix1.5.2`: stages `0xC8..=0xD7` (added in 2.0.0+) are unknown, and stages
+///   `0x5D` (`"Corneria City"`), `0x5F` (`"Osohe Castle"`), `0x74` (`"Zebes DL"`), and
+///   `0x79` (`"Zebes Ω"`) use their 1.5.2 display names.
+///
+/// For [`Language::Ja`], returns the Japanese translation when available, falling back
+/// to the build-scoped English stage name before `"ステージ 0x..."` for unknown IDs.
 #[must_use]
 pub fn get_stage_name(id: u8, lang: Language, good_name: Option<&str>) -> Cow<'static, str> {
     if id == StageId::DUEL_ZONE && is_te_good_name(good_name) {
@@ -1565,16 +1797,24 @@ pub fn get_stage_name(id: u8, lang: Language, good_name: Option<&str>) -> Cow<'s
             Language::Ja => "戦場",
         });
     }
-    let table = match lang {
-        Language::En => STAGE_NAMES,
-        Language::Ja => STAGE_NAMES_JA,
-    };
-    if let Some(name) = lookup_u8(table, id) {
-        Cow::Borrowed(name)
-    } else {
-        match lang {
-            Language::En => Cow::Owned(format!("Stage 0x{id:x}")),
-            Language::Ja => Cow::Owned(format!("ステージ 0x{id:x}")),
+    match lang {
+        Language::En => {
+            if let Some(name) = lookup_stage_name_en(id, good_name) {
+                Cow::Borrowed(name)
+            } else {
+                Cow::Owned(format!("Stage 0x{id:x}"))
+            }
+        }
+        Language::Ja => {
+            if let Some(en_name) = lookup_stage_name_en(id, good_name) {
+                if let Some(ja_name) = lookup_u8(STAGE_NAMES_JA, id) {
+                    Cow::Borrowed(ja_name)
+                } else {
+                    Cow::Borrowed(en_name)
+                }
+            } else {
+                Cow::Owned(format!("ステージ 0x{id:x}"))
+            }
         }
     }
 }
@@ -1952,7 +2192,8 @@ impl GameDefinitions {
         get_character_name_for_rom(id, lang, Some(&self.good_name))
     }
 
-    /// Returns stage name in `lang`, reflecting 19XXTE's `0x0E` "Battlefield" override.
+    /// Returns stage name in `lang`, scoped to `self.good_name` (19XXTE `0x0E`
+    /// `"Battlefield"` override and `SmashRemix2.0.0` / `SmashRemix1.5.2` stage differences).
     #[must_use]
     pub fn get_stage_name(&self, id: u8, lang: Language) -> Cow<'static, str> {
         get_stage_name(id, lang, Some(&self.good_name))
